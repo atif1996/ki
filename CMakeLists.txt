@@ -36,6 +36,14 @@ if(KI_BUILD_TESTS)
   find_package(Catch2 3 CONFIG REQUIRED)
   # No library uses llhttp until the server arrives; a test keeps the toolchain proven.
   find_package(llhttp CONFIG REQUIRED)
+  # vcpkg's llhttp exports llhttp::llhttp_shared or llhttp::llhttp_static; Conan's exports llhttp::llhttp.
+  if(NOT TARGET llhttp::llhttp)
+    if(TARGET llhttp::llhttp_shared)
+      add_library(llhttp::llhttp ALIAS llhttp::llhttp_shared)
+    else()
+      add_library(llhttp::llhttp ALIAS llhttp::llhttp_static)
+    endif()
+  endif()
   include(Catch)
 endif()
 

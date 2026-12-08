@@ -18,8 +18,9 @@ function(ki_detect_modules out)
   set(reason "")
   if(CMAKE_VERSION VERSION_LESS 3.28)
     set(reason "CMake ${CMAKE_VERSION} is older than 3.28")
-  elseif(NOT CMAKE_GENERATOR MATCHES "^(Ninja|Visual Studio)")
-    set(reason "the ${CMAKE_GENERATOR} generator cannot build modules; Ninja and Visual Studio can")
+  elseif(NOT CMAKE_GENERATOR MATCHES "^Ninja")
+    # Visual Studio builds modules but does not write the per-target files that installing them needs.
+    set(reason "the ${CMAKE_GENERATOR} generator cannot build and install modules; Ninja can")
   elseif(NOT CMAKE_CXX_SCANDEP_SOURCE)
     # Internal to CMake, but set exactly for the compilers it can scan; a try_compile without it is a fatal
     # configure error rather than a failed check.
