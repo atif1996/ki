@@ -1,5 +1,5 @@
 # Linux toolchains for scripts/linux_check.py: the distro and compilers of the CI Linux jobs.
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 RUN apt-get -o Acquire::Retries=5 update \
     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \

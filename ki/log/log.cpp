@@ -11,6 +11,7 @@
 
 #if defined(_WIN32)
 #include <io.h>
+#include <stdlib.h>
 #else
 #include <unistd.h>
 #endif
@@ -203,7 +204,12 @@ Writer fd_writer(int fd) {
     return [fd](std::string_view bytes) -> std::error_code {
         while (!bytes.empty()) {
 #if defined(_WIN32)
+            // The CRT's default handler ends the process on a bad descriptor; a no-op one makes _write fail
+            // with EBADF.
+            const auto previous = ::_set_thread_local_invalid_parameter_handler(
+                [](const wchar_t*, const wchar_t*, const wchar_t*, unsigned, std::uintptr_t) {});
             const auto n = ::_write(fd, bytes.data(), static_cast<unsigned>(bytes.size()));
+            ::_set_thread_local_invalid_parameter_handler(previous);
 #else
             const auto n = ::write(fd, bytes.data(), bytes.size());
 #endif
@@ -211,7 +217,7 @@ Writer fd_writer(int fd) {
                 if (errno == EINTR) {
                     continue;
                 }
-                return {errno, std::system_category()};
+                return {errno, std::generic_category()};
             }
             bytes.remove_prefix(static_cast<std::size_t>(n));
         }

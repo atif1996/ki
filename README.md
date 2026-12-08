@@ -165,7 +165,7 @@ and across ki's static libraries.
 
 ## Linux builds on a Mac
 
-`scripts/linux_check.py` runs the CI Linux steps (GCC 14 and Clang 19 on Ubuntu 24.04) in a local
+`scripts/linux_check.py` runs the CI Linux steps (GCC 14 and Clang 19 on Ubuntu 26.04) in a local
 container. It uses Apple's [container](https://github.com/apple/container) (`brew install container`, then
 `container system start`) when its service is running, and otherwise any Docker engine, such as Colima:
 
