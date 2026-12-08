@@ -129,7 +129,7 @@ exports an Asio coroutine and a file that imports it, and builds ki's modules on
 prints why and carries on with headers. `KI_MODULES=ON` makes a failed check an error, and `OFF` skips it.
 With Conan, pass `-c user.project:modules=ON`.
 
-Modules need CMake 3.28 or newer and the Ninja or Visual Studio generator; Conan uses Makefiles unless you add
+Modules need CMake 3.28 or newer and the Ninja generator; Conan uses Makefiles unless you add
 `-c tools.cmake.cmaketoolchain:generator=Ninja`. A project that imports an installed ki needs CMake 3.29 or
 newer and `set(CMAKE_CXX_EXTENSIONS OFF)`: the module is compiled as standard C++23, and Clang rejects a module
 built with different language options from the file importing it. In November 2026 the check passes on Clang 19 (with
