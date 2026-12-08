@@ -16,19 +16,24 @@ jobs:
       fail-fast: false
       matrix:
         config:
-          - { name: linux-gcc-14, os: ubuntu-24.04, cc: gcc-14, cxx: g++-14 }
-          - { name: linux-clang-19, os: ubuntu-24.04, cc: clang-19, cxx: clang++-19, apt: clang-19 }
-          - { name: macos, os: macos-15 }
+          - { name: linux-gcc-15, os: ubuntu-26.04, cc: gcc-15, cxx: g++-15, apt: g++-15 }
+          - { name: linux-clang-21, os: ubuntu-26.04, cc: clang-21, cxx: clang++-21, apt: clang-21 }
+          - { name: macos, os: macos-26, xcode: "26.6" }
           - { name: windows-msvc, os: windows-2025 }
         linkage: [static, shared]
+        # macOS is a developer platform: it builds after merging, not on every pull request commit.
+        exclude: >-
+          ${{ github.event_name == 'pull_request'
+          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "xcode": "26.6"} }]')
+          || fromJSON('[]') }}
     defaults:
       run:
         shell: bash
     env:
       SHARED: ${{ matrix.linkage == 'shared' && 'True' || 'False' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install Conan
@@ -36,6 +41,9 @@ jobs:
       - name: Install compiler
         if: matrix.config.apt
         run: sudo apt-get update && sudo apt-get install -y ${{ matrix.config.apt }}
+      - name: Select Xcode
+        if: matrix.config.xcode
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_${{ matrix.config.xcode }}.app/Contents/Developer" >> "$GITHUB_ENV"
       - name: Conan profile
         run: |
           if [ -n "${{ matrix.config.cc }}" ]; then
@@ -53,25 +61,27 @@ jobs:
         run: conan create . -s compiler.cppstd=23 -o "&:shared=$SHARED" --build=missing
       - name: Plain CMake consumers
         run: |
-          deps=$(ls -d build/Release/generators build/generators 2>/dev/null | head -1)
+          # Single-config generators put the generators under the build type; multi-config ones (MSVC) do not.
+          deps=build/Release/generators
+          [ -d "$deps" ] || deps=build/generators
           python scripts/ci_checks.py consumers --deps "$deps" $([ "$SHARED" = True ] && echo --shared)
 
   modules:
     name: modules (${{ matrix.cc }}, KI_MODULES=${{ matrix.modules }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Clang 19 must build the modules; GCC 14 must fall back to headers and still pass.
-          - { cc: clang-19, cxx: clang++-19, apt: "clang-19 clang-tools-19", modules: "ON" }
-          - { cc: gcc-14, cxx: g++-14, apt: "", modules: AUTO }
+          # Clang 21 must build the modules; GCC 15 must fall back to headers and still pass.
+          - { cc: clang-21, cxx: clang++-21, apt: "clang-21 clang-tools-21", modules: "ON" }
+          - { cc: gcc-15, cxx: g++-15, apt: g++-15, modules: AUTO }
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install Conan, Ninja and the compiler
@@ -86,41 +96,43 @@ jobs:
           -c tools.cmake.cmaketoolchain:generator=Ninja --build=missing
 
   sanitizers:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
-      CC: gcc-14
-      CXX: g++-14
+      CC: gcc-15
+      CXX: g++-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install Conan
+      - name: Install Conan and the compiler
         run: |
           pip install "conan>=2.33,<3"
+          sudo apt-get update && sudo apt-get install -y g++-15
           conan profile detect --force
+      # The flags apply to ki only: abseil failed to compile with GCC 14 under them.
       - name: Build and test with AddressSanitizer and UndefinedBehaviorSanitizer
         run: >
           conan build . -s compiler.cppstd=23 --build=missing
-          -c tools.build:cxxflags='["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-fno-omit-frame-pointer", "-g"]'
-          -c tools.build:exelinkflags='["-fsanitize=address,undefined"]'
-          -c tools.build:sharedlinkflags='["-fsanitize=address,undefined"]'
+          -c '&:tools.build:cxxflags=["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-fno-omit-frame-pointer", "-g"]'
+          -c '&:tools.build:exelinkflags=["-fsanitize=address,undefined"]'
+          -c '&:tools.build:sharedlinkflags=["-fsanitize=address,undefined"]'
 
   checks:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
-      CC: gcc-14
-      CXX: g++-14
+      CC: gcc-15
+      CXX: g++-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install Conan, clang-format and clang-tidy
         run: |
-          pip install "conan>=2.33,<3" clang-format==22.1.8
+          pip install "conan>=2.33,<3" clang-format==22.1.8 clang-tidy==22.1.8
+          sudo apt-get update && sudo apt-get install -y g++-15
           conan profile detect --force
-          sudo apt-get update && sudo apt-get install -y clang-tidy
       - name: Formatting
         run: git ls-files '*.cpp' '*.cppm' '*.hpp' | xargs clang-format --dry-run --Werror
       - name: Policy
@@ -139,18 +151,19 @@ jobs:
         run: conan build . -s compiler.cppstd=23 -c user.project:clang_tidy=True --build=missing
 
   vcpkg:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
-      CC: gcc-14
-      CXX: g++-14
+      CC: gcc-15
+      CXX: g++-15
     steps:
-      - uses: actions/checkout@v4
-      - name: Update vcpkg to reach the manifest baseline
+      - uses: actions/checkout@v7
+      # The image's vcpkg checkout has local changes, so a fresh clone reaches the manifest baseline.
+      - name: Install vcpkg, Ninja and the compiler
         run: |
-          git -C "$VCPKG_INSTALLATION_ROOT" pull --quiet
-          "$VCPKG_INSTALLATION_ROOT/bootstrap-vcpkg.sh" -disableMetrics
-          sudo apt-get update && sudo apt-get install -y ninja-build
-          echo "VCPKG_ROOT=$VCPKG_INSTALLATION_ROOT" >> "$GITHUB_ENV"
+          git clone --quiet https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          sudo apt-get update && sudo apt-get install -y ninja-build g++-15
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
       - name: Build and test
         run: |
           cmake --preset vcpkg-release

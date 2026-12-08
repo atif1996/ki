@@ -56,7 +56,8 @@ TEST_CASE("headers cannot change after they are sent") {
     auto out = Recorder::run(
         [&](Request&, Response& res) -> asio::awaitable<Result> {
             REQUIRE(res.set_header("X-Early", "1"));
-            co_await res.write("body");
+            const auto wrote = co_await res.write("body");
+            REQUIRE(wrote);
             late_set = res.set_header("X-Late", "1");
             late_remove = res.remove_header("X-Early");
             co_return Result{};
@@ -92,8 +93,10 @@ TEST_CASE("writing after the response finished fails and finishing again does no
     Result second_finish;
     auto out = Recorder::run(
         [&](Request&, Response& res) -> asio::awaitable<Result> {
-            co_await res.write("done");
-            co_await res.finish();
+            const auto wrote = co_await res.write("done");
+            REQUIRE(wrote);
+            const auto finished = co_await res.finish();
+            REQUIRE(finished);
             late_write = co_await res.write("more");
             second_finish = co_await res.finish();
             co_return Result{};
@@ -217,8 +220,10 @@ TEST_CASE("a handler that throws leaves the response valid and inspectable") {
     auto out = Recorder::run(
         [](Request&, Response& res) -> asio::awaitable<Result> {
             REQUIRE(res.set_header("X-Before", "1"));
-            co_await res.write("partial");
+            const auto wrote = co_await res.write("partial");
+            REQUIRE(wrote);
             throw std::runtime_error{"handler bug"};
+            co_return Result{};
         },
         request);
 

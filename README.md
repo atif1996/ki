@@ -70,8 +70,8 @@ These examples are compiled and run as part of the test suite (`tests/integratio
 
 ## Requirements
 
-- A C++23 compiler: GCC 14+, Clang 19+, Apple Clang 17+, MSVC 17.10+ (Clang 18 lacks `std::expected`
-  with GCC's standard library)
+- A C++23 compiler: GCC 15+ or Clang 21+ on Linux; Apple Clang from Xcode 26.6 on macOS; MSVC 19.52
+  (Visual Studio 2026) on Windows
 - CMake 3.25+
 - Conan 2 (primary) or vcpkg (manifest mode)
 
@@ -129,11 +129,11 @@ exports an Asio coroutine and a file that imports it, and builds ki's modules on
 prints why and carries on with headers. `KI_MODULES=ON` makes a failed check an error, and `OFF` skips it.
 With Conan, pass `-c user.project:modules=ON`.
 
-Modules need CMake 3.28 or newer and the Ninja or Visual Studio generator; Conan uses Makefiles unless you add
+Modules need CMake 3.28 or newer and the Ninja generator; Conan uses Makefiles unless you add
 `-c tools.cmake.cmaketoolchain:generator=Ninja`. A project that imports an installed ki needs CMake 3.29 or
 newer and `set(CMAKE_CXX_EXTENSIONS OFF)`: the module is compiled as standard C++23, and Clang rejects a module
-built with different language options from the file importing it. In November 2026 the check passes on Clang 19 (with
-`clang-scan-deps`) and Clang 23, and fails on Apple Clang 21, GCC 14 and GCC 16.2; MSVC is untested. Conan's
+built with different language options from the file importing it. In December 2026 the check passes on Clang 19, 21
+and 23 (with `clang-scan-deps`), and fails on Apple Clang 21 and GCC 14, 15 and 16.2; MSVC is untested. Conan's
 generated CMake files do not describe modules, so the module targets come only from a plain CMake install or
 `add_subdirectory`. Macros such as `KI_VERSION_STRING` are never part of a module and still need
 `<ki/version.hpp>`.
@@ -165,13 +165,13 @@ and across ki's static libraries.
 
 ## Linux builds on a Mac
 
-`scripts/linux_check.py` runs the CI Linux steps (GCC 14 and Clang 19 on Ubuntu 24.04) in a local
+`scripts/linux_check.py` runs the CI Linux steps (GCC 15 and Clang 21 on Ubuntu 26.04) in a local
 container. It uses Apple's [container](https://github.com/apple/container) (`brew install container`, then
 `container system start`) when its service is running, and otherwise any Docker engine, such as Colima:
 
 ```sh
 python3 scripts/linux_check.py                  # both compilers
-python3 scripts/linux_check.py --compiler gcc-14
+python3 scripts/linux_check.py --compiler gcc-15
 python3 scripts/linux_check.py --engine docker  # skip Apple's container
 ```
 

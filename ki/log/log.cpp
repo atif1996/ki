@@ -5,12 +5,15 @@
 #include <cerrno>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <iterator>
+#include <system_error>
 #include <utility>
 
 #if defined(_WIN32)
 #include <io.h>
+#include <stdlib.h>
 #else
 #include <unistd.h>
 #endif
@@ -201,9 +204,18 @@ void Logger::log(Level level, std::string_view message, std::initializer_list<At
 
 Writer fd_writer(int fd) {
     return [fd](std::string_view bytes) -> std::error_code {
+        // Windows' debug CRT reports a failed assertion for a negative descriptor before any handler runs.
+        if (fd < 0) {
+            return std::make_error_code(std::errc::bad_file_descriptor);
+        }
         while (!bytes.empty()) {
 #if defined(_WIN32)
+            // The CRT's default handler ends the process on a bad descriptor; a no-op one makes _write fail
+            // with EBADF.
+            const auto previous = ::_set_thread_local_invalid_parameter_handler(
+                [](const wchar_t*, const wchar_t*, const wchar_t*, unsigned, std::uintptr_t) {});
             const auto n = ::_write(fd, bytes.data(), static_cast<unsigned>(bytes.size()));
+            ::_set_thread_local_invalid_parameter_handler(previous);
 #else
             const auto n = ::write(fd, bytes.data(), bytes.size());
 #endif
@@ -211,7 +223,7 @@ Writer fd_writer(int fd) {
                 if (errno == EINTR) {
                     continue;
                 }
-                return {errno, std::system_category()};
+                return {errno, std::generic_category()};
             }
             bytes.remove_prefix(static_cast<std::size_t>(n));
         }
