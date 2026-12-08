@@ -14,7 +14,7 @@ permissions:
   pull-requests: read
 
 jobs:
-  # Branch protection requires this job by its name, "process".
+  # Branch protection names this check by its job name, "process".
   process:
     runs-on: ubuntu-26.04
     steps:

@@ -19,7 +19,7 @@ body:
     attributes:
       label: Requirements
       description: >
-        IDs this implements or changes, for example REQ-GEO-003. If none exists yet,
+        IDs this implements or changes, for example REQ-KIROUTE-003. If none exists yet,
         write "new" and a sentence: the PR adds the requirement with the code.
     validations:
       required: true
@@ -42,7 +42,7 @@ body:
     id: risk
     attributes:
       label: Could this cause or change a hazard?
-      description: For example wrong geometry, wrong values, wrong patient, data exposure.
+      description: For example a request reaching the wrong handler, a wrong response, data exposure or the server stopping.
       options: ["No", "Yes: the PR updates the hazards or risk register", "Not sure: needs review"]
     validations:
       required: true

@@ -12,7 +12,7 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Use public or synthetic data only. Never attach patient data.
+      description: Never attach credentials, tokens or other private data.
     validations:
       required: true
   - type: input
@@ -29,7 +29,7 @@ body:
   - type: dropdown
     id: harm
     attributes:
-      label: Could the wrong result mislead someone about an image, a measurement or a patient?
+      label: Could it send a request to the wrong handler, return a wrong response, expose data or stop the server?
       options: ["No", "Yes", "Not sure"]
     validations:
       required: true

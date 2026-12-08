@@ -6,7 +6,7 @@
   defined (or reserved) in docs/requirements/.
 - Every requirement has a **Verification:** method.
 - The pull request description (read from GITHUB_EVENT_PATH in CI) names a
-  requirement ID, or ticks "No behaviour change".
+  requirement ID, or ticks "No behavior change".
 - If the pull request changes an existing requirement, its description has an
   "Impact:" line saying what that affects (outside the template's comments).
 - A requirement that is no longer wanted gets a **Withdrawn:** line, and its ID
@@ -15,7 +15,7 @@
   the PR at its latest commit, or unless that owner opened the PR. The process
   workflow reruns the check on each review.
 - The pull request title follows Conventional Commits ("feat: ...",
-  "fix(geometry): ...", "feat!: ..."). PRs are squash-merged, so the title becomes
+  "fix(router): ...", "feat!: ..."). PRs are squash-merged, so the title becomes
   the commit on main, and the release notes are generated from those commits.
 
 Exits 1 if any check fails. Needs Python 3.11 or later, and git; in CI, gh.
@@ -189,7 +189,7 @@ def main():
         if not re.search(REQ, body) and not re.search(
                 r"(?i)\[x\]\s*no behaviou?r change", body):
             errors.append("the PR description names no requirement ID and "
-                          "does not tick 'No behaviour change'")
+                          "does not tick 'No behavior change'")
 
     warnings = []
     if args.base:

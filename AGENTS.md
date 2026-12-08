@@ -11,7 +11,8 @@ design, the phases and the decisions; ADRs are in [docs/adr/](docs/adr/).
 - Unit tests sit next to the code as `*.test.cpp`; `tests/conformance` holds the ported chi and Go router
   suites, `tests/integration` cross-library tests, `tests/consumer` a project built against the installed
   package.
-- `docs/requirements/` requirements, `docs/adr/` decisions, `docs/process/hazards.md` hazards.
+- `docs/requirements/` requirements (format in its `README.md`), `docs/adr/` decisions,
+  `docs/process/hazards.md` hazards.
 
 ## Commands
 
@@ -38,18 +39,18 @@ python tools/pr_check.py --base origin/main                             # before
 
 - Work comes from GitHub issues: stories, spikes and bugs, grouped by milestone. Read the
   issue first, and ask if its "done when" is unclear.
-- **Requirements are found as we go.** New or changed behaviour needs a requirement in
+- **Requirements are found as we go.** New or changed behavior needs a requirement in
   `docs/requirements/`, written in the same PR as the code, unless the owner
-  asks for it first. Never change behaviour without one.
+  asks for it first. Never change behavior without one.
 - A requirement does not change: withdraw it (`**Withdrawn:** replaced by REQ-...`) and
   add a new one with a new ID. Add an `Impact:` line to the PR description saying which
   tests, issues, requirements and products the replacement affects.
 - Every requirement has a `**Verification:**` method:
-  - `test` or `benchmark`: Catch2 tests tagged with the ID, for example `[REQ-GEO-003]`.
+  - `test` or `benchmark`: Catch2 tests tagged with the ID, for example `[REQ-KIROUTE-003]`.
   - `manual`: a procedure in `docs/verification/`.
   - `inspection` or `analysis`: say in the PR what a person must check.
-- If the change could cause or change a hazard, update `docs/process/hazards.md` (a
-  library) or `docs/process/risk-management.md` (a product) in the same PR.
+- If the change could cause or change a hazard, update `docs/process/hazards.md` in the
+  same PR.
 - A spike answers a question in its issue; its code stays on a branch.
 - PR titles and commit subjects are Conventional Commits: `<type>(<scope>): <summary>`,
   type one of feat, fix, perf, refactor, docs, test, build, ci, chore, revert, with `!`
