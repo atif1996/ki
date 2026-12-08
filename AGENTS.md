@@ -1,0 +1,64 @@
+# ki: guidance for agents
+
+ki is a chi-style router and Go `net/http`-style HTTP server for C++23 coroutines, built on standalone
+Asio and llhttp. Read [README.md](README.md) for use and building, and [docs/PLAN.md](docs/PLAN.md) for the
+design, the phases and the decisions; ADRs are in [docs/adr/](docs/adr/).
+
+## Layout
+
+- `ki/` is `ki::ki` (HTTP types and the router), `ki/log/` is `ki::log`, `ki/test/` is `ki::test`. Headers
+  and sources sit side by side; `ki/detail/` is private and never installed.
+- Unit tests sit next to the code as `*.test.cpp`; `tests/conformance` holds the ported chi and Go router
+  suites, `tests/integration` cross-library tests, `tests/consumer` a project built against the installed
+  package.
+- `docs/requirements/` requirements (format in its `README.md`), `docs/adr/` decisions,
+  `docs/process/hazards.md` hazards.
+
+## Commands
+
+```sh
+conan build . -s compiler.cppstd=23 -o "&:shared=True" --build=missing   # configure, build, test
+ctest --preset conan-release -R <regex>                                 # one test, after conan install
+python3 scripts/ci_checks.py policy                                    # also: versions, deps, consumers
+git ls-files '*.cpp' '*.cppm' '*.hpp' | xargs clang-format --dry-run --Werror
+python tools/pr_check.py --base origin/main                             # before asking for review
+```
+
+## Rules
+
+- **No throw for expected errors:** return `std::expected<T, ki::Error>` or `std::error_code`; no `throw` in
+  library code under `ki/`. ki is exception-neutral toward user code.
+- **No bare owning pointers:** `std::unique_ptr` or `std::shared_ptr` own; references, `std::span` and
+  `std::string_view` borrow. C APIs needing `void*` are wrapped under `ki/detail/` only.
+- **C++23 only,** no fallbacks. Warnings are errors in CI.
+- **Tests** carry the requirement IDs they verify as Catch2 tags, for example `[REQ-KIHTTP-003]`.
+- **No AI attribution.** Commits, commit messages, pull request descriptions and code comments carry no
+  `Co-Authored-By` line or other attribution to an AI tool.
+
+## How work is done here
+
+- Work comes from GitHub issues: stories, spikes and bugs, grouped by milestone. Read the
+  issue first, and ask if its "done when" is unclear.
+- **Requirements are found as we go.** New or changed behavior needs a requirement in
+  `docs/requirements/`, written in the same PR as the code, unless the owner
+  asks for it first. Never change behavior without one.
+- A requirement does not change: withdraw it (`**Withdrawn:** replaced by REQ-...`) and
+  add a new one with a new ID. Add an `Impact:` line to the PR description saying which
+  tests, issues, requirements and products the replacement affects.
+- Every requirement has a `**Verification:**` method:
+  - `test` or `benchmark`: Catch2 tests tagged with the ID, for example `[REQ-KIROUTE-003]`.
+  - `manual`: a procedure in `docs/verification/`.
+  - `inspection` or `analysis`: say in the PR what a person must check.
+- If the change could cause or change a hazard, update `docs/process/hazards.md` in the
+  same PR.
+- A spike answers a question in its issue; its code stays on a branch.
+- PR titles and commit subjects are Conventional Commits: `<type>(<scope>): <summary>`,
+  type one of feat, fix, perf, refactor, docs, test, build, ci, chore, revert, with `!`
+  after the type for a breaking change. PRs are squash-merged, so the title becomes the
+  commit on main and a line in the release notes.
+- Fill in the PR template, and run `python tools/pr_check.py --base origin/main` before
+  asking for review.
+- Write concisely. Requirements, ADRs, records, code comments, commit messages, issues and PR
+  descriptions state the result, not how it was reached: no chat history ("as discussed",
+  "the owner asked", "we first tried"). Git history and the PR keep the story.
+- Never merge a PR, and never close an issue without a merged PR or the owner's say-so.

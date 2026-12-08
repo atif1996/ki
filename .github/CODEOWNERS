@@ -1,0 +1,3 @@
+# Owners. tools/pr_check.py reads the docs/requirements/ line: deleting a
+# requirement needs an approving review from one of these logins.
+/docs/requirements/ @atif1996

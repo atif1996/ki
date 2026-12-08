@@ -1,0 +1,33 @@
+# Checks each pull request against how the repository works (tools/pr_check.py).
+# It reruns on each review: deleting a requirement passes only once an owner
+# from .github/CODEOWNERS approves the PR's latest commit.
+name: process
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # Branch protection names this check by its job name, "process".
+  process:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          # github.base_ref is empty on review events; the event's PR has it.
+          BASE: ${{ github.event.pull_request.base.ref }}
+        # The PR's own copy runs, so a change to the checker is seen in its
+        # PR.
+        run: python tools/pr_check.py --base "origin/$BASE"
