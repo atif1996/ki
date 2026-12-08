@@ -5,8 +5,10 @@
 #include <cerrno>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <iterator>
+#include <system_error>
 #include <utility>
 
 #if defined(_WIN32)

@@ -63,7 +63,7 @@ internally. The guarantee is that ki never *throws* for expected conditions, not
 | Handler type | `std::function<asio::awaitable<Result>(Request&, Response&)>`. `std::move_only_function` was planned but libc++ does not ship it yet; handlers needing move-only state hold it through `std::shared_ptr`. Revisit when libc++ ships it. |
 | Request values | `ki::ContextKey<T>` identified by name (works across shared libraries, may be declared `inline` in a header), with a compile-time type fingerprint so a name reused with another type reads as absent. Accessed through `req.set` / `get` / `value_or` / `with`. |
 | Cancellation | Every root coroutine ki spawns disables Asio's `throw_if_cancelled`, which otherwise makes each `co_await` after a cancellation throw. Cancellation reaches handlers only as `operation_aborted` error codes. |
-| C++ modules | Headers are the interface. Each library also has a module that re-exports its header API (`import ki;`, `ki.log`, `ki.test`), built as a separate static target (`ki::ki_module`, ...) so header users never depend on module support. `KI_MODULES=AUTO` compiles a module exporting an Asio coroutine at configure time and builds the modules only if it works; elsewhere the build falls back to headers. In November 2026 the check passes on Clang 19 and 23 and fails on Apple Clang 21, GCC 14 and GCC 16.2. CI builds modules on Clang 21 and checks the fallback on GCC 15. |
+| C++ modules | Headers are the interface. Each library also has a module that re-exports its header API (`import ki;`, `ki.log`, `ki.test`), built as a separate static target (`ki::ki_module`, ...) so header users never depend on module support. `KI_MODULES=AUTO` compiles a module exporting an Asio coroutine at configure time and builds the modules only if it works; elsewhere the build falls back to headers. In December 2026 the check passes on Clang 19, 21 and 23 and fails on Apple Clang 21 and GCC 14, 15 and 16.2. CI builds modules on Clang 21 and checks the fallback on GCC 15. |
 | Version source | `project(ki VERSION …)` in `CMakeLists.txt`. The Conan recipe reads it; `vcpkg.json` duplicates it and T0.9 catches drift. |
 | License | MPL-2.0: changes to ki's files stay open, programs using ki may carry any license, and static linking, templates and modules impose nothing further (LGPL's relinking rule would). Ported chi, go-radix and Go code keeps its notices in `LICENSE-THIRD-PARTY.md`. |
 | CI | GitHub Actions, `.github/workflows/build-test.yaml`. |
@@ -113,7 +113,7 @@ the main library; `ki/auth/`, `ki/jwt/`, `ki/json/` and `ki/metrics/` are opt-in
 
 ## Phases
 
-Platform key: **L** Linux (GCC 15, Clang 21), **M** macOS (Apple Clang), **W** Windows (MSVC 17.10+).
+Platform key: **L** Linux (GCC 15, Clang 21), **M** macOS (Apple Clang), **W** Windows (MSVC 19.52).
 "Local" means verified on the development Mac before the phase is reported done; everything else is
 verified by CI once a remote exists.
 
