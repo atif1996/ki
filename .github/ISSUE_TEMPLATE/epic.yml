@@ -1,0 +1,25 @@
+name: Epic
+description: A body of work toward an iteration objective, split into stories (its sub-issues).
+labels: [epic]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What is possible when every story in this epic is done.
+    validations:
+      required: true
+  - type: input
+    id: objective
+    attributes:
+      label: Objective it serves
+      description: The iteration objective, in a few words.
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: >
+        Every sub-issue is closed, and what the customer will see. Add stories as
+        sub-issues of this issue; status follows them.
+    validations:
+      required: true

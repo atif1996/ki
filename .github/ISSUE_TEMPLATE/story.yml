@@ -1,0 +1,48 @@
+name: Story
+description: A change users will notice, toward an iteration objective.
+labels: [story]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: What the user can do, and why
+      description: "As a ..., I want ..., so that ..."
+    validations:
+      required: true
+  - type: input
+    id: objective
+    attributes:
+      label: Objective it serves
+      description: The iteration objective, in a few words.
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Requirements
+      description: >
+        IDs this implements or changes, for example REQ-GEO-003. If none exists yet,
+        write "new" and a sentence: the PR adds the requirement with the code.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Done when
+      description: What the customer or a tester will see. These become the requirement's acceptance and verification.
+    validations:
+      required: true
+  - type: dropdown
+    id: verification
+    attributes:
+      label: How it will be verified
+      multiple: true
+      options: [automated test, benchmark, manual test, inspection, analysis]
+    validations:
+      required: true
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Could this cause or change a hazard?
+      description: For example wrong geometry, wrong values, wrong patient, data exposure.
+      options: ["No", "Yes: the PR updates the hazards or risk register", "Not sure: needs review"]
+    validations:
+      required: true
