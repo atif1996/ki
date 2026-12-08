@@ -16,11 +16,16 @@ jobs:
       fail-fast: false
       matrix:
         config:
-          - { name: linux-gcc-14, os: ubuntu-26.04, cc: gcc-14, cxx: g++-14, apt: g++-14 }
-          - { name: linux-clang-19, os: ubuntu-26.04, cc: clang-19, cxx: clang++-19, apt: clang-19 }
+          - { name: linux-gcc-15, os: ubuntu-26.04, cc: gcc-15, cxx: g++-15, apt: g++-15 }
+          - { name: linux-clang-21, os: ubuntu-26.04, cc: clang-21, cxx: clang++-21, apt: clang-21 }
           - { name: macos, os: macos-26, xcode: "26.6" }
           - { name: windows-msvc, os: windows-2025 }
         linkage: [static, shared]
+        # macOS is a developer platform: it builds after merging, not on every pull request commit.
+        exclude: >-
+          ${{ github.event_name == 'pull_request'
+          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "xcode": "26.6"} }]')
+          || fromJSON('[]') }}
     defaults:
       run:
         shell: bash
@@ -68,9 +73,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Clang 19 must build the modules; GCC 14 must fall back to headers and still pass.
-          - { cc: clang-19, cxx: clang++-19, apt: "clang-19 clang-tools-19", modules: "ON" }
-          - { cc: gcc-14, cxx: g++-14, apt: g++-14, modules: AUTO }
+          # Clang 21 must build the modules; GCC 15 must fall back to headers and still pass.
+          - { cc: clang-21, cxx: clang++-21, apt: "clang-21 clang-tools-21", modules: "ON" }
+          - { cc: gcc-15, cxx: g++-15, apt: g++-15, modules: AUTO }
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
@@ -93,8 +98,8 @@ jobs:
   sanitizers:
     runs-on: ubuntu-26.04
     env:
-      CC: gcc-14
-      CXX: g++-14
+      CC: gcc-15
+      CXX: g++-15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -103,9 +108,9 @@ jobs:
       - name: Install Conan and the compiler
         run: |
           pip install "conan>=2.33,<3"
-          sudo apt-get update && sudo apt-get install -y g++-14
+          sudo apt-get update && sudo apt-get install -y g++-15
           conan profile detect --force
-      # The flags apply to ki only: abseil does not compile with GCC 14 under the sanitizers.
+      # The flags apply to ki only: abseil failed to compile with GCC 14 under them.
       - name: Build and test with AddressSanitizer and UndefinedBehaviorSanitizer
         run: >
           conan build . -s compiler.cppstd=23 --build=missing
@@ -116,8 +121,8 @@ jobs:
   checks:
     runs-on: ubuntu-26.04
     env:
-      CC: gcc-14
-      CXX: g++-14
+      CC: gcc-15
+      CXX: g++-15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -126,7 +131,7 @@ jobs:
       - name: Install Conan, clang-format and clang-tidy
         run: |
           pip install "conan>=2.33,<3" clang-format==22.1.8 clang-tidy==22.1.8
-          sudo apt-get update && sudo apt-get install -y g++-14
+          sudo apt-get update && sudo apt-get install -y g++-15
           conan profile detect --force
       - name: Formatting
         run: git ls-files '*.cpp' '*.cppm' '*.hpp' | xargs clang-format --dry-run --Werror
@@ -148,8 +153,8 @@ jobs:
   vcpkg:
     runs-on: ubuntu-26.04
     env:
-      CC: gcc-14
-      CXX: g++-14
+      CC: gcc-15
+      CXX: g++-15
     steps:
       - uses: actions/checkout@v7
       # The image's vcpkg checkout has local changes, so a fresh clone reaches the manifest baseline.
@@ -157,7 +162,7 @@ jobs:
         run: |
           git clone --quiet https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
           "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
-          sudo apt-get update && sudo apt-get install -y ninja-build g++-14
+          sudo apt-get update && sudo apt-get install -y ninja-build g++-15
           echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
       - name: Build and test
         run: |

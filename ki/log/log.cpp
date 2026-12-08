@@ -202,6 +202,10 @@ void Logger::log(Level level, std::string_view message, std::initializer_list<At
 
 Writer fd_writer(int fd) {
     return [fd](std::string_view bytes) -> std::error_code {
+        // Windows' debug CRT reports a failed assertion for a negative descriptor before any handler runs.
+        if (fd < 0) {
+            return std::make_error_code(std::errc::bad_file_descriptor);
+        }
         while (!bytes.empty()) {
 #if defined(_WIN32)
             // The CRT's default handler ends the process on a bad descriptor; a no-op one makes _write fail

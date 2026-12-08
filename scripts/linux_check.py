@@ -25,11 +25,11 @@ IMAGE = "ki-linux-check"
 # parallel C++ builds; Docker engines share one VM whose size is set outside this script.
 APPLE_CPUS = max(2, (os.cpu_count() or 4) - 2)
 APPLE_MEMORY_GIB = min(16, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**30 // 2)
-# Each compiler's C++ compiler driver pair, and what KI_MODULES the modules step requires: Clang 19 builds ki's
-# modules, while GCC 14 must fall back to headers without failing the build.
+# Each compiler's C++ compiler driver pair, and what KI_MODULES the modules step requires: Clang 21 builds ki's
+# modules, while GCC 15 must fall back to headers without failing the build.
 COMPILERS = {
-    "gcc-14": ("gcc-14", "g++-14", "AUTO"),
-    "clang-19": ("clang-19", "clang++-19", "ON"),
+    "gcc-15": ("gcc-15", "g++-15", "AUTO"),
+    "clang-21": ("clang-21", "clang++-21", "ON"),
 }
 
 STEPS = """
