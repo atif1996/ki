@@ -1,4 +1,4 @@
-// What a server refuses (plan T1.24, T5.6, T5.17 and T6.1). The parser's own tests hold the full set of cases.
+// What a server refuses (plan T5.6, T5.17 and T6.1). The parser's own tests hold the full set of cases.
 
 #include "server_support.hpp"
 

@@ -8,7 +8,7 @@
 
 using namespace std::string_view_literals;
 
-TEST_CASE("header names are matched case-insensitively") {
+TEST_CASE("header names are matched case-insensitively", "[REQ-KIHTTP-004]") {
     ki::Headers headers;
     REQUIRE(headers.add("Content-Type", "text/plain"));
     REQUIRE(headers.get("content-type") == "text/plain");
@@ -16,7 +16,7 @@ TEST_CASE("header names are matched case-insensitively") {
     REQUIRE_FALSE(headers.get("Content-Length").has_value());
 }
 
-TEST_CASE("add keeps every value and set replaces them") {
+TEST_CASE("add keeps every value and set replaces them", "[REQ-KIHTTP-004]") {
     ki::Headers headers;
     REQUIRE(headers.add("Accept", "a"));
     REQUIRE(headers.add("accept", "b"));
@@ -29,8 +29,7 @@ TEST_CASE("add keeps every value and set replaces them") {
     REQUIRE(headers.empty());
 }
 
-// T1.4
-TEST_CASE("invalid header names are rejected and leave the headers unchanged") {
+TEST_CASE("invalid header names are rejected and leave the headers unchanged", "[REQ-KIHTTP-005]") {
     const std::string name =
         GENERATE(std::string{}, std::string{"Bad Name"}, std::string{"Bad:Name"}, std::string{"Bad\r\nName"},
                  std::string{"Bad\0Name", 8}, std::string{"Bad(Name)"}, std::string{"\xC3\xA9t\xC3\xA9"});
@@ -41,8 +40,7 @@ TEST_CASE("invalid header names are rejected and leave the headers unchanged") {
     REQUIRE(headers.size() == 1);
 }
 
-// T1.4
-TEST_CASE("header values with CR, LF, NUL or other control characters are rejected") {
+TEST_CASE("header values with CR, LF, NUL or other control characters are rejected", "[REQ-KIHTTP-005]") {
     const std::string value = GENERATE(std::string{"a\r\nInjected: yes"}, std::string{"a\nb"}, std::string{"a\rb"},
                                        std::string{"a\0b", 3}, std::string{"a\x01z"}, std::string{"a\x7Fz"});
     ki::Headers headers;
@@ -53,7 +51,7 @@ TEST_CASE("header values with CR, LF, NUL or other control characters are reject
     REQUIRE(headers.size() == 1);
 }
 
-TEST_CASE("tabs, spaces and obs-text are valid in header values") {
+TEST_CASE("tabs, spaces and obs-text are valid in header values", "[REQ-KIHTTP-005]") {
     ki::Headers headers;
     REQUIRE(headers.add("X-Test", "a\tb c"));
     REQUIRE(headers.add("X-Test", "caf\xC3\xA9"));

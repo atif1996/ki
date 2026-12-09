@@ -1,5 +1,3 @@
-// T1.22 - T1.25
-
 #include <ki/query.hpp>
 #include <ki/request.hpp>
 
@@ -32,7 +30,7 @@ struct ParseCase {
 }  // namespace
 
 // go: TestParseQuery (parseTests)
-TEST_CASE("parse matches Go's ParseQuery, keeping valid pairs alongside the first error") {
+TEST_CASE("parse matches Go's ParseQuery, keeping valid pairs alongside the first error", "[REQ-KIHTTP-013]") {
     const std::vector<ParseCase> cases = {
         {"a=1", {{"a", {"1"}}}, true},
         {"a=1&b=2", {{"a", {"1"}}, {"b", {"2"}}}, true},
@@ -60,8 +58,7 @@ TEST_CASE("parse matches Go's ParseQuery, keeping valid pairs alongside the firs
     }
 }
 
-// T1.22
-TEST_CASE("repeated keys keep their order and keys without '=' get an empty value") {
+TEST_CASE("repeated keys keep their order and keys without '=' get an empty value", "[REQ-KIHTTP-013]") {
     const auto parsed = ki::QueryValues::parse("a=1&a=2&b=&c");
     REQUIRE_FALSE(parsed.error);
     const auto& values = parsed.values;
@@ -73,8 +70,7 @@ TEST_CASE("repeated keys keep their order and keys without '=' get an empty valu
     REQUIRE(ki::QueryValues::parse("").values.empty());
 }
 
-// T1.23
-TEST_CASE("an invalid escape skips only its pair") {
+TEST_CASE("an invalid escape skips only its pair", "[REQ-KIHTTP-013]") {
     const auto parsed = ki::QueryValues::parse("a=1&b=%zz&c=3");
     REQUIRE(parsed.error);
     REQUIRE(parsed.error->status == ki::Status::bad_request);
@@ -83,8 +79,8 @@ TEST_CASE("an invalid escape skips only its pair") {
     REQUIRE(parsed.values.get("c") == "3");
 }
 
-// go: TestParseQueryLimits (T1.24)
-TEST_CASE("the number of parameters is limited") {
+// go: TestParseQueryLimits
+TEST_CASE("the number of parameters is limited", "[REQ-KIHTTP-013]") {
     const auto query_with = [](int params) {
         std::string query;
         for (int i = 0; i < params; ++i) {
@@ -106,8 +102,7 @@ TEST_CASE("the number of parameters is limited") {
     REQUIRE(ki::QueryValues::parse(query_with(10'001), {.max_params = 0}).values.size() == 10'001);
 }
 
-// T1.25
-TEST_CASE("typed access reports missing, malformed and out-of-range values") {
+TEST_CASE("typed access reports missing, malformed and out-of-range values", "[REQ-KIHTTP-014]") {
     const auto values = ki::QueryValues::parse("page=3&big=300&neg=-2&word=abc&partial=12x").values;
     REQUIRE(values.get_as<int>("page") == 3);
     REQUIRE(values.get_as<std::int64_t>("neg") == -2);
@@ -121,7 +116,7 @@ TEST_CASE("typed access reports missing, malformed and out-of-range values") {
     REQUIRE_FALSE(values.get_as<unsigned>("neg"));
 }
 
-TEST_CASE("values survive moving and copying the container") {
+TEST_CASE("values survive moving and copying the container", "[REQ-KIHTTP-014]") {
     auto parsed = ki::QueryValues::parse("short=a&decoded=%41%42");
     ki::QueryValues moved = std::move(parsed.values);
     const ki::QueryValues copied = moved;
@@ -130,7 +125,7 @@ TEST_CASE("values survive moving and copying the container") {
 }
 
 // go: TestEncodeQuery (encodeQueryTests)
-TEST_CASE("encode sorts keys and keeps value order") {
+TEST_CASE("encode sorts keys and keeps value order", "[REQ-KIHTTP-015]") {
     REQUIRE(ki::QueryValues{}.encode().empty());
 
     ki::QueryValues values;
@@ -151,7 +146,7 @@ TEST_CASE("encode sorts keys and keeps value order") {
     REQUIRE(interleaved.encode() == "a=a1&a=a2&a=a3&b=b1&b=b2&b=b3&c=c1&c=c2&c=c3");
 }
 
-TEST_CASE("Request parses its query on first use") {
+TEST_CASE("Request parses its query on first use", "[REQ-KIHTTP-013]") {
     const ki::Request request{"GET", "/search?q=foo&q=bar&x=%zz"};
     REQUIRE(request.query().get("q") == "foo");
     REQUIRE(request.query().get_all("q").size() == 2);

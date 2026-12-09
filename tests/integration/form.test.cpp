@@ -1,5 +1,3 @@
-// T1.27
-
 #include <ki/handler.hpp>
 #include <ki/test/recorder.hpp>
 
@@ -35,7 +33,7 @@ ki::ParsedForm form(std::string method, std::string target, std::string body,
 }  // namespace
 
 // go: TestParseFormQuery
-TEST_CASE("form holds body values before query values, post_form only body values") {
+TEST_CASE("form holds body values before query values, post_form only body values", "[REQ-KIHTTP-016]") {
     const auto parsed =
         form("POST", "/search?q=foo&q=bar&both=x&prio=1&orphan=nope&empty=not",
              "z=post&both=y&prio=2&=nokey&orphan&empty=&", "application/x-www-form-urlencoded; param=value");
@@ -52,7 +50,7 @@ TEST_CASE("form holds body values before query values, post_form only body value
 }
 
 // go: TestParseFormQueryMethods
-TEST_CASE("only POST, PUT and PATCH bodies are parsed") {
+TEST_CASE("only POST, PUT and PATCH bodies are parsed", "[REQ-KIHTTP-016]") {
     for (const auto* method : {"POST", "PATCH", "PUT"}) {
         INFO(method);
         REQUIRE(form(method, "/search", "foo=bar").form.get("foo") == "bar");
@@ -62,7 +60,7 @@ TEST_CASE("only POST, PUT and PATCH bodies are parsed") {
 }
 
 // go: TestParseFormUnknownContentType
-TEST_CASE("other content types parse the query only, without error") {
+TEST_CASE("other content types parse the query only, without error", "[REQ-KIHTTP-016]") {
     for (const std::string_view type : {"text/plain", "", "application/unknown"}) {
         INFO(type);
         const auto parsed = form("POST", "/?a=1", "body", type);
@@ -76,14 +74,14 @@ TEST_CASE("other content types parse the query only, without error") {
 }
 
 // go: TestParseFormInitializeOnError
-TEST_CASE("a parse error still yields initialised forms") {
+TEST_CASE("a parse error still yields initialised forms", "[REQ-KIHTTP-016]") {
     const auto parsed = form("POST", "/?q=foo", "a=%zz&b=2");
     REQUIRE(parsed.error);
     REQUIRE(parsed.post_form.get("b") == "2");
     REQUIRE(parsed.form.get("q") == "foo");
 }
 
-TEST_CASE("a form body over the limit is rejected") {
+TEST_CASE("a form body over the limit is rejected", "[REQ-KIHTTP-016]") {
     const auto parsed =
         form("POST", "/", std::string(100, 'a'), "application/x-www-form-urlencoded", {.max_body = 10, .query = {}});
     REQUIRE(parsed.error);
@@ -91,7 +89,7 @@ TEST_CASE("a form body over the limit is rejected") {
     REQUIRE(parsed.post_form.empty());
 }
 
-TEST_CASE("the content type is matched case-insensitively") {
+TEST_CASE("the content type is matched case-insensitively", "[REQ-KIHTTP-016]") {
     REQUIRE(form("POST", "/", "k=v", "Application/X-WWW-Form-URLEncoded").form.get("k") == "v");
 }
 
