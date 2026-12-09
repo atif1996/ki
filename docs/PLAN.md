@@ -64,7 +64,7 @@ internally. The guarantee is that ki never *throws* for expected conditions, not
 | Request values | `ki::ContextKey<T>` identified by name (works across shared libraries, may be declared `inline` in a header), with a compile-time type fingerprint so a name reused with another type reads as absent. Accessed through `req.set` / `get` / `value_or` / `with`. |
 | Cancellation | Every root coroutine ki spawns disables Asio's `throw_if_cancelled`, which otherwise makes each `co_await` after a cancellation throw. Cancellation reaches handlers only as `operation_aborted` error codes. |
 | C++ modules | Headers are the interface. Each library also has a module that re-exports its header API (`import ki;`, `ki.log`, `ki.test`), built as a separate static target (`ki::ki_module`, ...) so header users never depend on module support. `KI_MODULES=AUTO` compiles a module exporting an Asio coroutine at configure time and builds the modules only if it works; elsewhere the build falls back to headers. In December 2026 the check passes on Clang 19, 21 and 23 and fails on Apple Clang 21 and GCC 14, 15 and 16.2. CI builds modules on Clang 21 and checks the fallback on GCC 15. |
-| Version source | `project(ki VERSION …)` in `CMakeLists.txt`. The Conan recipe reads it; `vcpkg.json` duplicates it and T0.9 catches drift. |
+| Version source | `project(ki VERSION …)` in `CMakeLists.txt`. The Conan recipe reads it; `vcpkg.json` duplicates it and a CI check catches drift (REQ-KIBLD-006). |
 | License | MPL-2.0: changes to ki's files stay open, programs using ki may carry any license, and static linking, templates and modules impose nothing further (LGPL's relinking rule would). Ported chi, go-radix and Go code keeps its notices in `LICENSE-THIRD-PARTY.md`. |
 | CI | GitHub Actions, `.github/workflows/build-test.yaml`. |
 | Tests | Catch2 v3. Unit tests sit next to the code as `*.test.cpp`; `tests/conformance` holds the ported suites and `tests/integration` the cross-library tests. chi's test cases ported as the conformance suite; each ported case carries a `// chi: TestName` provenance comment. Where chi panics, ki returns an error and the ported test asserts on it. |
@@ -122,26 +122,18 @@ verified by CI once a remote exists.
 Deliverables: CMake target and install/export, presets, Conan recipe and its package test (`tests/consumer`),
 `vcpkg.json`, `.clang-tidy`, CI workflow, toolchain smoke tests.
 
+Done. What ki guarantees is stated in [requirements/build.md](requirements/build.md); the tests below are CI
+checks of how ki is developed, not requirements.
+
 | ID | Test | Passes when | Where |
 |---|---|---|---|
 | T0.1 | Dev build: `conan install . -s compiler.cppstd=23 --build=missing -o "ki/*:shared=True"`, `cmake --preset conan-debug`, build, `ctest` (Debug and Release) | Builds warning-free, all tests pass | Local, L M W |
 | T0.2 | Toolchain smoke tests | (a) `std::expected` usable; (b) an Asio coroutine awaits a timer with `as_tuple` and receives an error code, no exception; (c) llhttp parses two pipelined requests from one buffer and reports 2 completed messages | Local, L M W |
-| T0.3 | `conan create . -s compiler.cppstd=23 --build=missing` | Package builds, its tests run, `tests/consumer` links `ki::ki` and prints a version equal to `KI_VERSION_STRING` | Local, L M W |
-| T0.4 | T0.3 with `-o "ki/*:shared=True"` | Consumer calls `ki::version()` from the shared library (on Windows: through the DLL export) | Local, L M W |
-| T0.5 | `cmake --install` to a temporary prefix, then build `tests/consumer` with only `CMAKE_PREFIX_PATH` | `find_package(ki)` resolves asio and RE2 transitively; consumer builds and runs | Local, L |
-| T0.6 | vcpkg: `cmake --preset vcpkg-release`, build, `ctest` | Dependencies resolve from the pinned baseline; tests pass | L |
-| T0.7 | Subproject: a consumer uses `add_subdirectory(ki)` | `ki::ki` works; ki's tests are not built | Local |
 | T0.8 | C++ standard enforcement | (a) A consumer with no `CMAKE_CXX_STANDARD` compiles as C++23; (b) `conan create` with `cppstd=20` stops in `validate()` with a "requires C++23" message | Local |
-| T0.9 | Version consistency | `CMakeLists.txt`, `conan inspect .`, `vcpkg.json` and runtime `ki::version()` agree; any mismatch fails CI | Local, L |
 | T0.10 | Warnings | Zero warnings with `-Wall -Wextra -Wpedantic -Werror` / `/W4 /WX /permissive-`; flags apply to ki's own CI only, never to consumers | Local, L M W |
-| T0.11 | Header self-sufficiency | Each public header compiles alone in its own translation unit | Local |
-| T0.12 | No private dependencies leak | Installed `ki-config.cmake`, the Conan package and `vcpkg.json` reference no libpq/SQL dependency; Glaze and prometheus-cpp appear only when their options are on; civetweb and `prometheus-cpp::pull` never appear | Local, L |
 | T0.13 | Policy gates | The `throw` grep gate and clang-tidy run clean | Local, L |
 | T0.14 | Clean tree | `git status` is clean after every build above | Local |
 | T0.15 | CI matrix | Green on L, M, W in shared and static | L M W |
-
-Done when: T0.1–T0.5, T0.7–T0.14 pass locally, and T0.6, T0.15 pass in CI (or are recorded as
-blocked on a missing remote).
 
 ### Phase 1 — core types and the test recorder
 
@@ -151,26 +143,11 @@ machine), `ki::Handler`, `ki::Middleware`, `ki::test::Recorder` (the `httptest.R
 analogue), `ki::log` (Logger, Sink, null/text/json sinks, AsyncSink). The observer interface moved to
 Phase 5 (T5.18), where the server fires its connection events.
 
+Done. What ki guarantees is stated in [requirements/http.md](requirements/http.md) and
+[requirements/log.md](requirements/log.md); the test below waits for the Phase 7 benchmark tooling.
+
 | ID | Test | Passes when |
 |---|---|---|
-| T1.1 | Implicit 200 | First body write with no explicit status sends 200 |
-| T1.2 | Headers lock | `set_header` after headers are sent returns an error; headers unchanged |
-| T1.3 | Duplicate status | A second `write_header` is a no-op and is reported, not thrown |
-| T1.4 | Header validation | A name with a non-token character, or a value containing CR, LF or NUL, is rejected with an error |
-| T1.5 | Context map | Typed set/get on a request; a missing key yields no value; values do not leak between requests |
-| T1.6 | Result propagation | An `unexpected` returned by a handler reaches the outermost middleware unchanged |
-| T1.7 | Recorder | Captures status, headers and body; runs a handler to completion without a socket |
-| T1.8 | Cancellation | The recorder can cancel a running handler; the handler observes `operation_aborted` and returns |
-| T1.9 | Exception neutrality | A handler that throws through the recorder leaves the recorder and response in a valid, inspectable state |
-| T1.10 | Log level filtering | A call below the active level performs no formatting (a counting formatter is never invoked) |
-| T1.11 | Structured log output | The JSON sink emits one valid JSON object per record that parses back with matching fields; the text sink emits quoted `key=value` pairs |
-| T1.12 | Log escaping | CR, LF, other control characters and quotes in messages or attributes are escaped in both sinks |
-| T1.13 | Bound attributes | `logger.with(...)` attributes appear on every record and do not leak to the parent logger |
-| T1.14 | Sink failure | A failing sink (closed file descriptor) reports an error; the request still succeeds; nothing throws |
-| T1.15 | Async sink does not block | With the sink stalled for 1 s, handler latency is unchanged; overflow drops records and increments a counter |
-| T1.16 | Attribute lifetime | The async sink copies borrowed attributes; ASan stays clean when the caller's strings are destroyed right after the call |
-| T1.17 | Flush on shutdown | Every record logged before shutdown is present in the output afterwards |
-| T1.18 | Concurrent logging | Many threads logging at once produce no torn records; TSan clean |
 | T1.19 | Allocation count | Allocations per access-log line are measured and tracked; a regression against the previous baseline is flagged. Measured once the counting allocator lands with T2.14 |
 
 #### Request target, query and form parsing
@@ -178,17 +155,12 @@ Phase 5 (T5.18), where the server fires its connection events.
 Ported from Go's `net/url` and `net/http` tests (Go 1.26), each with a `// go: TestName` comment.
 Parsing is lazy (on first access) and done once per request; parse errors are returned, never thrown.
 
+Done, and stated in [requirements/http.md](requirements/http.md), except the request-target length limit,
+which needs the server (Phase 5).
+
 | ID | Test | Passes when | Go sources |
 |---|---|---|---|
-| T1.21 | Request-target forms | Origin form splits path and query at the first `?`; absolute form is accepted (proxy requests); authority form only for CONNECT; `*` only for OPTIONS; the raw path is kept alongside the decoded path; invalid percent-escapes, control characters and NUL are rejected with 400 | `TestParseRequestURI`, `TestRequestURI`, `TestRejectControlCharacters`, `TestReadRequest`, `TestReadRequest_Bad`, `TestReadRequestErrors` |
-| T1.22 | Query values | `?a=1&a=2&b=&c` gives `a=[1,2]`, `b=[""]`, `c=[""]`; repeated values keep their order; `+` and `%20` decode to space and `%2B` to `+`; keys are decoded too; an empty or absent query yields no values | `TestParseQuery`, `TestQueryValues`, `TestQuery`, `TestUnescape` |
-| T1.23 | Malformed query | An invalid escape (`%zz`) returns an error naming the bad pair, and the valid pairs remain readable; `;` is not a separator and returns an error, as in Go since 1.17, unless an opt-in AllowQuerySemicolons middleware is used | `TestParseQuery` (error cases), `TestQuerySemicolon`, `TestParseFormSemicolonSeparator` |
 | T1.24 | Query and target limits | More than 10,000 parameters returns an error (Go's default `urlmaxqueryparams`), configurable; a request target over the configured length gets 414 | `TestParseQueryLimits` |
-| T1.25 | Query API | `get` returns the first value, `get_all` every value, `has` presence; returned views stay valid while the values live, including after the container is moved or copied; typed access (`get_as<int>("page")`, and `path_value<int>("id")` with the router in T2.23) returns an error for missing, non-numeric or out-of-range input | — |
-| T1.26 | Escaping round trip | Query and path escaping used by redirects and URL building round-trips every byte value; encoding sorts keys deterministically | `TestEncodeQuery`, `TestQueryEscape`, `TestPathEscape` |
-| T1.27 | URL-encoded form bodies | For POST, PUT and PATCH with `application/x-www-form-urlencoded`, `form()` merges body and query with body values first and `post_form()` holds the body only; other methods and unknown content types parse the query only, without error; the form body is capped (Go's 10 MB default, configurable); a parse error leaves the form empty but initialised | `TestParseFormQuery`, `TestParseFormQueryMethods`, `TestPostQuery`, `TestParseFormUnknownContentType`, `TestParseFormInitializeOnError` |
-
-Done when: all T1 tests pass on L M W under the dev-shared preset.
 
 ### Phase 2 — router (chi conformance)
 
@@ -297,7 +269,7 @@ none of their dependencies.
 | T4.2 | Malformed input | Invalid JSON returns an error with position information; no exception |
 | T4.3 | Request helper | `co_await req.json<T>()` honours the body size limit and maps parse errors to 400 |
 | T4.4 | Response helper | `res.json(value)` sets `Content-Type: application/json` and `Content-Length` |
-| T4.5 | Optionality | With the JSON option off, ki builds and installs without Glaze; T0.12 confirms |
+| T4.5 | Optionality | With the JSON option off, ki builds and installs without Glaze; the REQ-KIBLD-008 check confirms |
 | T4.6 | Exposition format | `/metrics` output served by ki passes `promtool check metrics` |
 | T4.7 | Histogram correctness | Known observations land in the expected buckets; `_sum` and `_count` are exact |
 | T4.8 | Concurrent recording | Concurrent increments from N `io_context` threads sum exactly; TSan clean |
@@ -313,7 +285,7 @@ none of their dependencies.
 | T4.18 | Malformed tokens | Wrong segment count, bad base64url, invalid JSON and oversize tokens (over 8 KiB) give 401; jwt-cpp exceptions never escape (fuzzed in T6.8) |
 | T4.19 | Transport | Tokens are read only from `Authorization: Bearer`; a token in the query string is ignored |
 | T4.20 | Responses | Failures give 401 with `WWW-Authenticate: Bearer error="invalid_token"`; neither the response nor the logs contain the token |
-| T4.21 | Separate library | `ki::jwt` is its own target, found with `find_package(ki COMPONENTS jwt)`; core ki builds and installs without jwt-cpp or OpenSSL, and only applications linking `ki::jwt` get them (extends T0.12) |
+| T4.21 | Separate library | `ki::jwt` is its own target, found with `find_package(ki COMPONENTS jwt)`; core ki builds and installs without jwt-cpp or OpenSSL, and only applications linking `ki::jwt` get them (extends REQ-KIBLD-008) |
 
 ### Phase 5 — server
 

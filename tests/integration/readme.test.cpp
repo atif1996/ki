@@ -31,25 +31,26 @@ asio::awaitable<ki::Result> greet(ki::Request& req, ki::Response& res) {
     }
     co_return std::unexpected(ki::Error{ki::Status::unauthorized, "sign in first"});
 }
+
 // --- README example ends ---
 
 }  // namespace
 
-TEST_CASE("README: middleware stores a value and the handler reads it") {
+TEST_CASE("README: middleware stores a value and the handler reads it", "[REQ-KIHTTP-006]") {
     auto request = ki::test::make_request("GET", "/hello");
     auto out = ki::test::Recorder::run(authenticate(greet), request);
     REQUIRE(out.status == ki::Status::ok);
     REQUIRE(out.body == "hello ada");
 }
 
-TEST_CASE("README: without the middleware the value is absent") {
+TEST_CASE("README: without the middleware the value is absent", "[REQ-KIHTTP-006]") {
     auto request = ki::test::make_request("GET", "/hello");
     auto out = ki::test::Recorder::run(greet, request);
     REQUIRE_FALSE(out.result);
     REQUIRE(out.result.error().status == ki::Status::unauthorized);
 }
 
-TEST_CASE("README: value_or and with") {
+TEST_CASE("README: value_or and with", "[REQ-KIHTTP-006]") {
     auto request = ki::test::make_request("GET", "/hello");
     REQUIRE(request.value_or(user_key, User{.id = 0, .name = "guest"}).name == "guest");
     request.set(user_key, User{.id = 7, .name = "lin"});

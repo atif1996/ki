@@ -24,9 +24,7 @@ namespace {
 Result fail(Status status, std::string message) { return std::unexpected(ki::Error{status, std::move(message)}); }
 
 }  // namespace
-
-// T1.1
-TEST_CASE("the first write sends status 200 when no status was chosen") {
+TEST_CASE("the first write sends status 200 when no status was chosen", "[REQ-KIHTTP-001]") {
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run(
         [](Request&, Response& res) -> asio::awaitable<Result> { co_return co_await res.write("hello"); }, request);
@@ -39,7 +37,7 @@ TEST_CASE("the first write sends status 200 when no status was chosen") {
     REQUIRE(out.bytes_written == 5);
 }
 
-TEST_CASE("a handler that writes nothing still sends 200 when the response finishes") {
+TEST_CASE("a handler that writes nothing still sends 200 when the response finishes", "[REQ-KIHTTP-001]") {
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run([](Request&, Response&) -> asio::awaitable<Result> { co_return Result{}; }, request);
     REQUIRE(out.status == Status::ok);
@@ -48,8 +46,7 @@ TEST_CASE("a handler that writes nothing still sends 200 when the response finis
     REQUIRE(out.finished);
 }
 
-// T1.2
-TEST_CASE("headers cannot change after they are sent") {
+TEST_CASE("headers cannot change after they are sent", "[REQ-KIHTTP-002]") {
     auto request = ki::test::make_request("GET", "/");
     Result late_set;
     Result late_remove;
@@ -70,8 +67,7 @@ TEST_CASE("headers cannot change after they are sent") {
     REQUIRE_FALSE(out.headers.contains("X-Late"));
 }
 
-// T1.3
-TEST_CASE("a second write_header is reported and changes nothing") {
+TEST_CASE("a second write_header is reported and changes nothing", "[REQ-KIHTTP-003]") {
     auto request = ki::test::make_request("GET", "/");
     Result second;
     auto out = Recorder::run(
@@ -87,7 +83,7 @@ TEST_CASE("a second write_header is reported and changes nothing") {
     REQUIRE(out.head_writes == 1);
 }
 
-TEST_CASE("writing after the response finished fails and finishing again does nothing") {
+TEST_CASE("writing after the response finished fails and finishing again does nothing", "[REQ-KIHTTP-003]") {
     auto request = ki::test::make_request("GET", "/");
     Result late_write;
     Result second_finish;
@@ -108,8 +104,7 @@ TEST_CASE("writing after the response finished fails and finishing again does no
     REQUIRE(out.body == "done");
 }
 
-// T1.6
-TEST_CASE("an error returned by a handler reaches the outermost middleware unchanged") {
+TEST_CASE("an error returned by a handler reaches the outermost middleware unchanged", "[REQ-KIHTTP-007]") {
     std::string seen_by_outer;
     const ki::Middleware outer = [&](ki::Handler next) -> ki::Handler {
         return [&, next = std::move(next)](Request& req, Response& res) -> asio::awaitable<Result> {
@@ -138,8 +133,7 @@ TEST_CASE("an error returned by a handler reaches the outermost middleware uncha
     REQUIRE(seen_by_outer == "bad input");
 }
 
-// T1.7
-TEST_CASE("the recorder captures status, headers and body and supplies the request body") {
+TEST_CASE("the recorder captures status, headers and body and supplies the request body", "[REQ-KIHTTP-008]") {
     ki::Headers headers;
     REQUIRE(headers.add("Content-Type", "application/json"));
     auto request = ki::test::make_request("POST", "/echo?x=1", std::move(headers), R"({"a":1})");
@@ -164,7 +158,7 @@ TEST_CASE("the recorder captures status, headers and body and supplies the reque
     REQUIRE(out.body == R"({"a":1})");
 }
 
-TEST_CASE("text after write_header leaves the locked headers alone") {
+TEST_CASE("text after write_header leaves the locked headers alone", "[REQ-KIHTTP-002]") {
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run(
         [](Request&, Response& res) -> asio::awaitable<Result> {
@@ -177,7 +171,7 @@ TEST_CASE("text after write_header leaves the locked headers alone") {
     REQUIRE(out.body == "made");
 }
 
-TEST_CASE("read_all rejects a body over its limit") {
+TEST_CASE("read_all rejects a body over its limit", "[REQ-KIHTTP-009]") {
     auto request = ki::test::make_request("POST", "/", {}, std::string(100, 'x'));
     auto out = Recorder::run(
         [](Request& req, Response&) -> asio::awaitable<Result> {
@@ -192,8 +186,7 @@ TEST_CASE("read_all rejects a body over its limit") {
     REQUIRE(out.result.error().status == Status::content_too_large);
 }
 
-// T1.8
-TEST_CASE("cancellation reaches a waiting handler as operation_aborted") {
+TEST_CASE("cancellation reaches a waiting handler as operation_aborted", "[REQ-KIHTTP-010]") {
     std::error_code observed;
     auto request = ki::test::make_request("GET", "/slow");
     const auto started = std::chrono::steady_clock::now();
@@ -214,8 +207,7 @@ TEST_CASE("cancellation reaches a waiting handler as operation_aborted") {
     REQUIRE(out.finished);
 }
 
-// T1.9
-TEST_CASE("a handler that throws leaves the response valid and inspectable") {
+TEST_CASE("a handler that throws leaves the response valid and inspectable", "[REQ-KIHTTP-011]") {
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run(
         [](Request&, Response& res) -> asio::awaitable<Result> {

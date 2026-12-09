@@ -24,7 +24,7 @@ inline constexpr ki::ContextKey<User> user_key{"test.user"};
 
 }  // namespace
 
-TEST_CASE("a router built through the module routes a request") {
+TEST_CASE("a router built through the module routes a request", "[REQ-KIBLD-009]") {
     ki::Router router;
     router.get("/hello/{name}", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
         req.set(user_key, User{.name = std::string{req.path_value("name")}});
@@ -38,7 +38,7 @@ TEST_CASE("a router built through the module routes a request") {
     REQUIRE_FALSE(ki::version().empty());
 }
 
-TEST_CASE("a logger built through the module writes a record") {
+TEST_CASE("a logger built through the module writes a record", "[REQ-KIBLD-009][REQ-KILOG-002]") {
     std::string written;
     auto sink = std::make_shared<ki::log::TextSink>([&](std::string_view line) {
         written += line;
