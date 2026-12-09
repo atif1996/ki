@@ -1,5 +1,3 @@
-// T1.5
-
 #include <ki/context.hpp>
 #include <ki/request.hpp>
 #include <ki/test/recorder.hpp>
@@ -21,7 +19,7 @@ inline constexpr ki::ContextKey<std::string> request_id_key{"test.request_id"};
 
 }  // namespace
 
-TEST_CASE("a stored value is read back with its type") {
+TEST_CASE("a stored value is read back with its type", "[REQ-KIHTTP-006]") {
     auto request = ki::test::make_request("GET", "/");
     request.set(user_key, User{.id = 42, .name = "ada"});
 
@@ -31,7 +29,7 @@ TEST_CASE("a stored value is read back with its type") {
     REQUIRE(user->get().name == "ada");
 }
 
-TEST_CASE("a missing key yields no value") {
+TEST_CASE("a missing key yields no value", "[REQ-KIHTTP-006]") {
     auto request = ki::test::make_request("GET", "/");
     REQUIRE_FALSE(request.get(user_key).has_value());
     REQUIRE(request.value_or(request_id_key, "none") == "none");
@@ -41,7 +39,7 @@ TEST_CASE("a missing key yields no value") {
     REQUIRE_FALSE(called);
 }
 
-TEST_CASE("value_or and with read a present value") {
+TEST_CASE("value_or and with read a present value", "[REQ-KIHTTP-006]") {
     auto request = ki::test::make_request("GET", "/");
     request.set(request_id_key, "abc");
     REQUIRE(request.value_or(request_id_key, "none") == "abc");
@@ -51,7 +49,7 @@ TEST_CASE("value_or and with read a present value") {
     REQUIRE(seen == "abc");
 }
 
-TEST_CASE("setting a key again replaces its value") {
+TEST_CASE("setting a key again replaces its value", "[REQ-KIHTTP-006]") {
     ki::Context context;
     context.set(request_id_key, "first");
     context.set(request_id_key, "second");
@@ -61,14 +59,14 @@ TEST_CASE("setting a key again replaces its value") {
     REQUIRE(context.size() == 0);
 }
 
-TEST_CASE("values do not leak between requests") {
+TEST_CASE("values do not leak between requests", "[REQ-KIHTTP-006]") {
     auto first = ki::test::make_request("GET", "/");
     auto second = ki::test::make_request("GET", "/");
     first.set(request_id_key, "only-first");
     REQUIRE_FALSE(second.get(request_id_key).has_value());
 }
 
-TEST_CASE("the same name with a different type reads as absent, never reinterpreted") {
+TEST_CASE("the same name with a different type reads as absent, never reinterpreted", "[REQ-KIHTTP-006]") {
     constexpr ki::ContextKey<std::vector<int>> as_vector{"test.request_id"};
     auto request = ki::test::make_request("GET", "/");
     request.set(request_id_key, "abc");

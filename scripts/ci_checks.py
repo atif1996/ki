@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Phase 0 repository checks for ki.
+"""Repository checks for ki.
 
 Subcommands:
-    policy     T0.13: no ``throw`` or ``substr`` in the library sources.
-    versions   T0.9: CMakeLists.txt, vcpkg.json and the Conan recipe agree on the version.
-    deps       T0.12: the Conan graph and vcpkg manifest contain no forbidden dependencies.
-    consumers  T0.5, T0.7, T0.8a, T0.12: install ki with plain CMake, then build and run a
+    policy     no ``throw`` or ``substr`` in the library sources.
+    versions   REQ-KIBLD-006: CMakeLists.txt, vcpkg.json and the Conan recipe agree on the version.
+    deps       REQ-KIBLD-008: the Conan graph and vcpkg manifest contain no forbidden dependencies.
+    consumers  REQ-KIBLD-003, REQ-KIBLD-004, REQ-KIBLD-008: install ki with plain CMake, then build and run a
                find_package consumer and an add_subdirectory consumer against it.
 """
 
@@ -120,7 +120,7 @@ def check_consumers(args):
     common = [f"-DCMAKE_BUILD_TYPE={args.config}", f"-DBUILD_SHARED_LIBS={'ON' if args.shared else 'OFF'}"]
     build = ["--config", args.config]
 
-    # T0.5: plain CMake install, then a find_package consumer with only CMAKE_PREFIX_PATH set.
+    # REQ-KIBLD-003: plain CMake install, then a find_package consumer with only CMAKE_PREFIX_PATH set.
     run(["cmake", "-S", ROOT, "-B", work / "ki", *common, "-DKI_BUILD_TESTS=OFF",
          f"-DCMAKE_PREFIX_PATH={deps}", f"-DCMAKE_INSTALL_PREFIX={prefix}"])
     run(["cmake", "--build", work / "ki", *build])
@@ -130,13 +130,13 @@ def check_consumers(args):
     run(["cmake", "--build", work / "consumer", *build])
     run_consumer(find_executable(work / "consumer", "consumer"), version, extra_path=prefix / "bin")
 
-    # T0.12: the installed package configuration references no forbidden dependency.
+    # REQ-KIBLD-008: the installed package configuration references no forbidden dependency.
     config_dir = next(prefix.rglob("ki-config.cmake")).parent
     for config in config_dir.glob("*.cmake"):
         if FORBIDDEN_DEPENDENCIES.search(config.read_text()):
             raise RuntimeError(f"{config} references a forbidden dependency")
 
-    # T0.7: add_subdirectory consumer; ki must not build its tests there.
+    # REQ-KIBLD-004: add_subdirectory consumer; ki must not build its tests there.
     run(["cmake", "-S", ROOT / "tests" / "consumer" / "subproject", "-B", work / "subproject", *common,
          f"-DKI_SOURCE_DIR={ROOT}", f"-DCMAKE_PREFIX_PATH={deps}"])
     run(["cmake", "--build", work / "subproject", *build])

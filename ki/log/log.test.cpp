@@ -1,5 +1,3 @@
-// T1.10 - T1.18
-
 #include <ki/log/log.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -87,9 +85,7 @@ Record record(Level level, std::string_view message, std::span<const Attr> attrs
 }
 
 }  // namespace
-
-// T1.10
-TEST_CASE("records below the minimum level never reach the sink") {
+TEST_CASE("records below the minimum level never reach the sink", "[REQ-KILOG-001]") {
     auto sink = std::make_shared<CapturingSink>();
     const ki::log::Logger logger{sink, Level::warn};
     logger.debug("dropped");
@@ -104,13 +100,12 @@ TEST_CASE("records below the minimum level never reach the sink") {
     discard.error("nowhere");
 }
 
-TEST_CASE("the null sink disables every level") {
+TEST_CASE("the null sink disables every level", "[REQ-KILOG-001]") {
     const ki::log::Logger logger{std::make_shared<ki::log::NullSink>(), Level::debug};
     REQUIRE_FALSE(logger.enabled(Level::error));
 }
 
-// T1.11
-TEST_CASE("text sink writes slog-style key=value lines") {
+TEST_CASE("text sink writes slog-style key=value lines", "[REQ-KILOG-002]") {
     Lines out;
     ki::log::TextSink sink{out.writer()};
     const std::vector<Attr> attrs = {{"user", "ada"}, {"id", 42},
@@ -122,8 +117,7 @@ TEST_CASE("text sink writes slog-style key=value lines") {
             "ratio=0.5 bytes=18446744073709551615\n");
 }
 
-// T1.11
-TEST_CASE("json sink writes one object per line") {
+TEST_CASE("json sink writes one object per line", "[REQ-KILOG-003]") {
     Lines out;
     ki::log::JsonSink sink{out.writer()};
     const std::vector<Attr> attrs = {{"user", "ada"}, {"id", 42}, {"ok", false}, {"ratio", 0.25}};
@@ -133,7 +127,7 @@ TEST_CASE("json sink writes one object per line") {
                         "\n");
 }
 
-TEST_CASE("json sink writes non-finite numbers as strings") {
+TEST_CASE("json sink writes non-finite numbers as strings", "[REQ-KILOG-003]") {
     Lines out;
     ki::log::JsonSink sink{out.writer()};
     const std::vector<Attr> attrs = {{"nan", std::numeric_limits<double>::quiet_NaN()},
@@ -142,8 +136,7 @@ TEST_CASE("json sink writes non-finite numbers as strings") {
     REQUIRE(out.text.find(R"("nan":"NaN","inf":"+Inf")") != std::string::npos);
 }
 
-// T1.12
-TEST_CASE("text sink quotes and escapes control characters, quotes and spaces") {
+TEST_CASE("text sink quotes and escapes control characters, quotes and spaces", "[REQ-KILOG-002][REQ-KILOG-004]") {
     Lines out;
     ki::log::TextSink sink{out.writer()};
     const std::vector<Attr> attrs = {
@@ -156,8 +149,7 @@ TEST_CASE("text sink quotes and escapes control characters, quotes and spaces") 
     REQUIRE(out.split().size() == 1);
 }
 
-// T1.12
-TEST_CASE("json sink escapes control characters and quotes") {
+TEST_CASE("json sink escapes control characters and quotes", "[REQ-KILOG-004]") {
     Lines out;
     ki::log::JsonSink sink{out.writer()};
     const std::vector<Attr> attrs = {{"path", "/a\r\nb"}, {"esc", "\x1b"}, {"q", "\"\\"}};
@@ -167,8 +159,7 @@ TEST_CASE("json sink escapes control characters and quotes") {
                         "\n");
 }
 
-// T1.13
-TEST_CASE("attributes bound with with() appear on every record and not on the parent") {
+TEST_CASE("attributes bound with with() appear on every record and not on the parent", "[REQ-KILOG-005]") {
     auto sink = std::make_shared<CapturingSink>();
     const ki::log::Logger base{sink};
     const auto request = base.with({{"request_id", "r1"}});
@@ -183,7 +174,7 @@ TEST_CASE("attributes bound with with() appear on every record and not on the pa
             std::vector<std::string>{"first request_id=r1 k=v", "second request_id=r1 route=/users/{id}", "third"});
 }
 
-TEST_CASE("bound attributes own their strings") {
+TEST_CASE("bound attributes own their strings", "[REQ-KILOG-005]") {
     auto sink = std::make_shared<CapturingSink>();
     ki::log::Logger logger;
     {
@@ -195,8 +186,7 @@ TEST_CASE("bound attributes own their strings") {
     REQUIRE(sink->records() == std::vector<std::string>{"later request_id=r42"});
 }
 
-// T1.14
-TEST_CASE("a sink that cannot write reports an error and logging does not throw") {
+TEST_CASE("a sink that cannot write reports an error and logging does not throw", "[REQ-KILOG-006]") {
     auto sink = std::make_shared<ki::log::TextSink>(ki::log::fd_writer(-1));
     const std::vector<Attr> attrs = {{"k", "v"}};
     const auto error = sink->write(record(Level::info, "m", attrs));
@@ -207,8 +197,7 @@ TEST_CASE("a sink that cannot write reports an error and logging does not throw"
     REQUIRE_NOTHROW(logger.error("still fine", {{"k", "v"}}));
 }
 
-// T1.15
-TEST_CASE("an async sink does not block callers when its destination stalls") {
+TEST_CASE("an async sink does not block callers when its destination stalls", "[REQ-KILOG-007]") {
     auto slow = std::make_shared<CapturingSink>(100ms);
     constexpr int calls = 10;
     std::uint64_t dropped = 0;
@@ -228,8 +217,7 @@ TEST_CASE("an async sink does not block callers when its destination stalls") {
     REQUIRE(slow->records().size() + dropped == calls);
 }
 
-// T1.16
-TEST_CASE("an async sink copies borrowed strings before write returns") {
+TEST_CASE("an async sink copies borrowed strings before write returns", "[REQ-KILOG-008]") {
     auto inner = std::make_shared<CapturingSink>();
     ki::log::AsyncSink async{inner};
     {
@@ -244,8 +232,7 @@ TEST_CASE("an async sink copies borrowed strings before write returns") {
     REQUIRE(inner->records() == std::vector<std::string>{"original k=value"});
 }
 
-// T1.17
-TEST_CASE("destroying an async sink writes every queued record") {
+TEST_CASE("destroying an async sink writes every queued record", "[REQ-KILOG-009]") {
     auto inner = std::make_shared<CapturingSink>();
     {
         ki::log::AsyncSink async{inner, 2000};
@@ -257,8 +244,7 @@ TEST_CASE("destroying an async sink writes every queued record") {
     REQUIRE(inner->records().size() == 1000);
 }
 
-// T1.18
-TEST_CASE("concurrent logging produces whole lines") {
+TEST_CASE("concurrent logging produces whole lines", "[REQ-KILOG-010]") {
     Lines out;
     constexpr int threads = 8;
     constexpr int per_thread = 500;
@@ -284,7 +270,7 @@ TEST_CASE("concurrent logging produces whole lines") {
     }
 }
 
-TEST_CASE("level names") {
+TEST_CASE("level names", "[REQ-KILOG-002][REQ-KILOG-003]") {
     REQUIRE(ki::log::to_string(Level::debug) == "DEBUG");
     REQUIRE(ki::log::to_string(Level::error) == "ERROR");
 }

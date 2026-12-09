@@ -1,4 +1,4 @@
-// T0.2: the C++23, Asio and llhttp baseline that the rest of ki depends on, checked on every platform.
+// The C++23, Asio and llhttp baseline that the rest of ki depends on, checked on every platform.
 
 #include <llhttp.h>
 #include <asio/as_tuple.hpp>
