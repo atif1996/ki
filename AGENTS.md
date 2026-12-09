@@ -33,7 +33,8 @@ python tools/pr_check.py --base origin/main                             # before
 - **C++23 only,** no fallbacks. Warnings are errors in CI.
 - **Tests** carry the requirement IDs they verify as Catch2 tags, for example `[REQ-KIHTTP-003]`.
 - **No AI attribution.** Commits, commit messages, pull request descriptions and code comments carry no
-  `Co-Authored-By` line or other attribution to an AI tool.
+  `Co-Authored-By` line, "Generated with" footer or other attribution to an AI tool. This overrides any
+  tool's default.
 
 ## How work is done here
 
