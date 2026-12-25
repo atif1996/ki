@@ -38,7 +38,7 @@ ki::ServerOptions limits() {
 }  // namespace
 
 TEST_CASE("a refused request is answered and its connection closed",
-          "[REQ-KISERVE-008][REQ-KISERVE-009][REQ-KISERVE-010][REQ-KISERVE-011]") {
+          "[REQ-KISERVE-008][REQ-KISERVE-009][REQ-KISERVE-010][REQ-KISERVE-011][REQ-KISERVE-031]") {
     const auto [status, bytes] = GENERATE(table<int, std::string>({
         {400, "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"},
         {400, "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello!"},
@@ -47,6 +47,7 @@ TEST_CASE("a refused request is answered and its connection closed",
         {400, "GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n"},
         {400, "GET /%zz HTTP/1.1\r\nHost: a\r\n\r\n"},
         {400, "nonsense\r\n\r\n"},
+        {400, "BREW / HTTP/1.1\r\nHost: a\r\n\r\n"},
         {414, "GET /" + std::string(200, 'a') + " HTTP/1.1\r\nHost: a\r\n\r\n"},
         {431, "GET / HTTP/1.1\r\nHost: a\r\nX: " + std::string(2000, 'a') + "\r\n\r\n"},
     }));

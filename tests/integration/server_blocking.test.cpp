@@ -103,7 +103,7 @@ TEST_CASE("a cancelled handler waits for blocking work that is using its request
     REQUIRE_FALSE(handler_first);
 }
 
-TEST_CASE("one call in a handler can have its own time limit", "[REQ-KISERVE-029]") {
+TEST_CASE("one call in a handler can have its own time limit", "[REQ-KISERVE-023]") {
     TestServer server{[](Request&, Response& res) -> Task {
         const auto [exception, error] =
             co_await asio::co_spawn(co_await asio::this_coro::executor, pause(1h),

@@ -35,14 +35,24 @@ def strip_comments_and_strings(source):
     return pattern.sub(lambda m: "\n" * m.group(0).count("\n"), source)
 
 
+FUZZERS = ("http1_parser", "file_headers")
+
 POLICY_RULES = {
     "throw": re.compile(r"\bthrow\b"),
     # substr throws std::out_of_range; ki::detail::sub clamps instead.
     "substr": re.compile(r"\.substr\("),
-    # GCC 15 evaluates the co_await whatever the other operand is, in a loop's condition only.
-    "co_await with && or || in a loop condition": re.compile(
-        r"\b(?:while|for) \((?=.*(?:&&|\|\|)).*\bco_await\b"),
 }
+
+
+def loop_conditions(code):
+    """Yield the offset and text of each while and for loop's parentheses, however many lines they span."""
+    for loop in re.finditer(r"\b(?:while|for)\s*\(", code):
+        depth = 0
+        for end in range(loop.end() - 1, len(code)):
+            depth += {"(": 1, ")": -1}.get(code[end], 0)
+            if depth == 0:
+                yield loop.start(), code[loop.end():end]
+                break
 
 
 def check_policy(_args):
@@ -58,6 +68,11 @@ def check_policy(_args):
                 for rule, pattern in POLICY_RULES.items():
                     if pattern.search(line):
                         offenders.append(f"{path.relative_to(ROOT)}:{lineno} ({rule})")
+            for start, condition in loop_conditions(code):
+                # GCC 15 evaluates the co_await whatever the other operand is, in a loop's condition only.
+                if re.search(r"\bco_await\b", condition) and re.search(r"&&|\|\|", condition):
+                    offenders.append(f"{path.relative_to(ROOT)}:{code.count(chr(10), 0, start) + 1} "
+                                     "(co_await with && or || in a loop condition)")
     if offenders:
         print("not allowed in ki's library code:", *offenders, sep="\n  ")
         return 1
@@ -150,15 +165,17 @@ def check_consumers(args):
 
 
 def check_fuzz(args):
-    """Build the fuzzer and run it; a finding is written to the work directory and fails the check."""
+    """Build the fuzzers and run each; a finding is written to the work directory and fails the check."""
     work = Path(args.work_dir).resolve()
-    corpus = work / "corpus"
-    corpus.mkdir(parents=True, exist_ok=True)
     run(["cmake", "-S", ROOT, "-B", work, "-DCMAKE_BUILD_TYPE=Release", "-DKI_BUILD_TESTS=OFF", "-DKI_BUILD_FUZZERS=ON",
          "-DKI_MODULES=OFF", f"-DCMAKE_PREFIX_PATH={Path(args.deps).resolve()}"])
-    run(["cmake", "--build", work, "--target", "ki_fuzz_http1_parser", "--parallel"])
-    run([find_executable(work, "ki_fuzz_http1_parser"), corpus, f"-dict={ROOT / 'tests' / 'fuzz' / 'http.dict'}",
-         f"-max_total_time={args.seconds}", "-max_len=4096", "-print_final_stats=1", f"-artifact_prefix={work}/"])
+    for name in FUZZERS:
+        corpus = work / "corpus" / name
+        corpus.mkdir(parents=True, exist_ok=True)
+        run(["cmake", "--build", work, "--target", f"ki_fuzz_{name}", "--parallel"])
+        run([find_executable(work, f"ki_fuzz_{name}"), corpus, f"-dict={ROOT / 'tests' / 'fuzz' / 'http.dict'}",
+             f"-max_total_time={args.seconds}", "-max_len=4096", "-print_final_stats=1",
+             f"-artifact_prefix={work}/{name}-"])
     return 0
 
 

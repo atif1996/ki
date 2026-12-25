@@ -345,7 +345,7 @@ TEST_CASE("a client that closes its sending side still gets its response", "[REQ
     REQUIRE(reply.body.size() == 20'000'000);
 }
 
-TEST_CASE("the executor may stop with requests in progress", "[REQ-KISERVE-006]") {
+TEST_CASE("the executor may stop with requests in progress", "[REQ-KISERVE-019]") {
     ki::Server server{ki::Handler{[](Request&, Response&) -> Task {
         co_await pause(1h);
         co_return Result{};
@@ -359,8 +359,11 @@ TEST_CASE("the executor may stop with requests in progress", "[REQ-KISERVE-006]"
         io.run_for(50ms);
     }
     asio::io_context other;
-    REQUIRE(asio::co_spawn(other, server.shutdown(1s), asio::use_future).valid());
+    auto stopped = asio::co_spawn(other, server.shutdown(1s), asio::use_future);
     other.run();
+    // Destroying the executor ended the connections, so nothing is left to wait for.
+    REQUIRE(stopped.get());
+    REQUIRE(client->closed());
 }
 
 TEST_CASE("every response ends its connection by default", "[REQ-KISERVE-030]") {
