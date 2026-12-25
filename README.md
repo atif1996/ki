@@ -135,6 +135,8 @@ These examples are compiled and run as part of the test suite (`tests/integratio
 
 - A C++23 compiler: GCC 15+ or Clang 21+ on Linux; Apple Clang from Xcode 26.6 on macOS; MSVC 19.52
   (Visual Studio 2026) on Windows
+  - With GCC 15, never combine `co_await` with `&&` or `||` in a loop's condition, as in
+    `while (more && co_await next())`: GCC runs the `co_await` even when `more` is false. An `if` is safe.
 - CMake 3.25+
 - Conan 2 (primary) or vcpkg (manifest mode)
 
@@ -247,7 +249,7 @@ dependencies.
 
 ```sh
 git ls-files '*.cpp' '*.cppm' '*.hpp' | xargs clang-format --dry-run --Werror   # CI pins clang-format 22.1.8
-python3 scripts/ci_checks.py policy       # no throw or substr in library code
+python3 scripts/ci_checks.py policy       # what library code may not use, such as throw
 python3 scripts/ci_checks.py versions     # CMakeLists.txt, vcpkg.json and the Conan recipe agree
 python3 scripts/ci_checks.py deps         # no forbidden dependencies
 python3 scripts/ci_checks.py consumers --deps build/Release/generators --shared
