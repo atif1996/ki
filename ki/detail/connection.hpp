@@ -97,7 +97,7 @@ private:
     // set_deadline closes the connection unless it is moved or cleared within limit.
     void set_deadline(std::chrono::steady_clock::duration limit);
     void clear_deadline() noexcept { deadline_.reset(); }
-    void wait_for_deadline();
+    void wait_until(std::chrono::steady_clock::time_point time);
     void cancel_request(CancelCause cause);
 
     std::shared_ptr<ServerState> server_;

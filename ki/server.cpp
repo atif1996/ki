@@ -68,7 +68,7 @@ asio::awaitable<void> accept(std::shared_ptr<ServerState> state, std::shared_ptr
         }
         wait = first_wait;
         std::error_code ignored;
-        socket.set_option(tcp::no_delay{true}, ignored);
+        (void)socket.set_option(tcp::no_delay{true}, ignored);
         if (auto connection = add(state, std::move(socket))) {
             const auto executor = connection->executor();
             asio::co_spawn(executor, Connection::run(std::move(connection)), asio::detached);
@@ -151,7 +151,7 @@ std::expected<tcp::endpoint, Error> Server::listen(asio::any_io_executor executo
     if (acceptor.listen(asio::socket_base::max_listen_connections, error); error) {
         return failed("cannot listen");
     }
-    const auto bound = acceptor.local_endpoint(error);
+    auto bound = acceptor.local_endpoint(error);
     if (error) {
         return failed("cannot read the address");
     }
@@ -175,7 +175,7 @@ asio::awaitable<Result> Server::shutdown(std::chrono::steady_clock::duration lim
         const auto executor = listener->acceptor.get_executor();
         asio::post(executor, [listener = std::move(listener)] {
             std::error_code ignored;
-            listener->acceptor.close(ignored);
+            (void)listener->acceptor.close(ignored);
             listener->retry.cancel();
         });
     }

@@ -426,9 +426,9 @@ asio::awaitable<void> Connection::close(Next how) {
     if (how == Next::abort) {
         // The end of the connection would pass for the end of the response, which a reset does not. Used only then:
         // on macOS the reset can be lost when much is still in flight, leaving the client waiting.
-        socket_.set_option(asio::socket_base::linger{true, 0}, ignored);
+        (void)socket_.set_option(asio::socket_base::linger{true, 0}, ignored);
     } else if (socket_.is_open() && !read_error_) {
-        socket_.shutdown(tcp::socket::shutdown_send, ignored);
+        (void)socket_.shutdown(tcp::socket::shutdown_send, ignored);
         if (!request_complete_ && !idle_) {
             set_deadline(linger_time);
             do {
@@ -436,7 +436,7 @@ asio::awaitable<void> Connection::close(Next how) {
             } while (co_await more_input());
         }
     }
-    socket_.close(ignored);
+    (void)socket_.close(ignored);
 }
 
 void Connection::start_read() {
@@ -514,13 +514,13 @@ void Connection::set_deadline(std::chrono::steady_clock::duration limit) {
     deadline_ = std::chrono::steady_clock::now() + limit;
     // Moving a timer costs more than letting it wake early and look again.
     if (!watching_ || watchdog_.expiry() > *deadline_) {
-        wait_for_deadline();
+        wait_until(*deadline_);
     }
 }
 
-void Connection::wait_for_deadline() {
+void Connection::wait_until(std::chrono::steady_clock::time_point time) {
     watching_ = true;
-    watchdog_.expires_at(*deadline_);
+    watchdog_.expires_at(time);
     watchdog_.async_wait([self = shared_from_this()](std::error_code error) {
         if (error) {
             return;
@@ -530,11 +530,11 @@ void Connection::wait_for_deadline() {
             return;
         }
         if (std::chrono::steady_clock::now() < *self->deadline_) {
-            self->wait_for_deadline();
+            self->wait_until(*self->deadline_);
             return;
         }
         self->timed_out_ = true;
-        self->socket_.close(error);
+        (void)self->socket_.close(error);
     });
 }
 
@@ -548,14 +548,14 @@ void Connection::cancel_request(CancelCause cause) {
 void Connection::drain() {
     if (idle_) {
         std::error_code ignored;
-        socket_.close(ignored);
+        (void)socket_.close(ignored);
     }
 }
 
 void Connection::stop() {
     cancel_request(CancelCause::server_stopping);
     std::error_code ignored;
-    socket_.close(ignored);
+    (void)socket_.close(ignored);
 }
 
 }  // namespace ki::detail

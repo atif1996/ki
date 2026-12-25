@@ -31,10 +31,7 @@ namespace fs = std::filesystem;
 
 constexpr std::size_t part_size = std::size_t{256} << 10U;
 
-struct Type {
-    std::string_view extension;
-    std::string_view type;
-};
+using Type = std::pair<std::string_view, std::string_view>;
 constexpr std::array types{
     Type{".css", "text/css; charset=utf-8"},
     Type{".csv", "text/csv; charset=utf-8"},
@@ -64,8 +61,8 @@ std::optional<std::string_view> type_of(const fs::path& path) {
     auto extension = path.extension().string();
     std::ranges::transform(extension, extension.begin(),
                            [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-    const auto found = std::ranges::find(types, extension, &Type::extension);
-    return found == types.end() ? std::nullopt : std::optional{found->type};
+    const auto found = std::ranges::find(types, extension, &Type::first);
+    return found == types.end() ? std::nullopt : std::optional{found->second};
 }
 
 Error not_found() { return {.status = Status::not_found, .message = "404 page not found"}; }

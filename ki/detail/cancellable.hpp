@@ -32,7 +32,7 @@ inline asio::awaitable<Ended> run_cancellable(const Handler& handler, Request& r
     auto [exception, result] =
         co_await asio::co_spawn(co_await asio::this_coro::executor, call(handler, request, response),
                                 asio::bind_cancellation_slot(signal.slot(), asio::as_tuple(asio::use_awaitable)));
-    co_return Ended{.exception = std::move(exception), .result = std::move(result)};
+    co_return Ended{.exception = exception, .result = std::move(result)};
 }
 
 }  // namespace ki::detail
