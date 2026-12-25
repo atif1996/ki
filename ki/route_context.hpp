@@ -32,8 +32,8 @@ struct RouteContext {
     std::vector<std::string> route_patterns{};
     // route_params holds the parameters of the most recent router's match.
     RouteParams route_params{};
-    // rest_path is what the most recent router's catch-all matched, in routing form; a mounted router
-    // continues from it.
+    // rest_path is what the most recent router's catch-all matched, or what strip_prefix left, in routing form
+    // and without its leading slash; a mounted router continues from it.
     std::string rest_path{};
     // active is set by the first router to handle the request; nested routers reuse the context.
     bool active = false;

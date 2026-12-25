@@ -56,12 +56,13 @@ ki::Router make_router(asio::thread_pool& pool) {
     router.get("/hello/{name}", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
         co_return co_await res.text("hello " + std::string{req.path_value("name")});
     });
-    router.get("/report", [&pool](ki::Request&, ki::Response& res) -> asio::awaitable<ki::Result> {
-        const auto text = co_await asio::co_spawn(
-            asio::make_strand(pool), []() -> asio::awaitable<std::string> { co_return slow_query(); },
-            asio::use_awaitable);
-        co_return co_await res.text(text);
-    });
+    router.with({ki::timeout(std::chrono::seconds{5})})
+        .get("/report", [&pool](ki::Request&, ki::Response& res) -> asio::awaitable<ki::Result> {
+            const auto text = co_await asio::co_spawn(
+                asio::make_strand(pool), []() -> asio::awaitable<std::string> { co_return slow_query(); },
+                asio::use_awaitable);
+            co_return co_await res.text(text);
+        });
     return router;
 }
 

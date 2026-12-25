@@ -50,8 +50,9 @@ ki shall send `100 Continue`, to a client that waits for it, only when the handl
 ### REQ-KISERVE-006 — Handler failure
 
 An error returned by a handler shall be answered with its status and message, and its cause given only to the
-application. A handler that throws shall end at most its own connection. A failure after part of the response was sent
-shall never leave the client with what looks like a complete response.
+application. A handler that throws shall end at most its own connection; if nothing was sent, the answer shall be 500
+without the exception's text. A failure after part of the response was sent shall never leave the client with what looks
+like a complete response.
 
 **Verification:** test.
 **Notes:** An HTTP/1.0 client is told by a connection reset, which macOS can fail to deliver while much is in flight;
@@ -107,8 +108,14 @@ set a smaller or larger limit than the server's.
 
 No sequence of bytes from a client shall crash the server or cause undefined behavior.
 
-**Verification:** test — the parser's tests under AddressSanitizer and UndefinedBehaviorSanitizer, and a fuzzer that CI
-runs on every pull request.
+**Verification:** test — the tests under AddressSanitizer and UndefinedBehaviorSanitizer, and fuzzers of the HTTP, range
+and date parsers that CI runs on every pull request.
+
+### REQ-KISERVE-031 — Unknown methods
+
+ki shall refuse, with 400, a request whose method it does not know.
+
+**Verification:** test.
 
 ## Time limits
 
@@ -126,7 +133,7 @@ ki shall close a connection that waits for its next request longer than a time l
 
 ### REQ-KISERVE-016 — Stalled transfers
 
-ki shall close a connection when a request or response body makes no progress for a time limit.
+ki shall cancel a request and close its connection when its body or its response's makes no progress for a time limit.
 
 **Verification:** test.
 

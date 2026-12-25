@@ -18,7 +18,7 @@ ki::Router make_router(asio::thread_pool& pool) {
     router.get("/hello/{name}", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
         co_return co_await res.text("hello " + std::string{req.path_value("name")});
     });
-    router.get("/report", [&pool](ki::Request&, ki::Response& res) -> asio::awaitable<ki::Result> {
+    router.with({ki::timeout(std::chrono::seconds{5})}).get("/report", [&pool](ki::Request&, ki::Response& res) -> asio::awaitable<ki::Result> {
         const auto text = co_await asio::co_spawn(
             asio::make_strand(pool), []() -> asio::awaitable<std::string> { co_return slow_query(); }, asio::use_awaitable);
         co_return co_await res.text(text);
@@ -68,7 +68,7 @@ server stops: what the handler awaits then fails with `asio::error::operation_ab
 
 | Go | ki |
 |---|---|
-| `context.WithTimeout` for a route | `router.use(ki::timeout(5s))`, which answers 503 |
+| `context.WithTimeout` for a route | `router.with({ki::timeout(5s)}).get(...)`, which answers 503 |
 | `context.WithTimeout` for one call | `co_await timer.async_wait(asio::cancel_after(2s, asio::use_awaitable))` |
 | `ctx.Deadline()` | `req.context().deadline()` |
 | `ctx.Done()`, in work on another thread | `req.context().stop_token()`, copied into the work |
@@ -226,7 +226,7 @@ public headers under `<prefix>/include/ki/`.
 - Unit tests sit next to the code they test, as `*.test.cpp`.
 - `tests/conformance` holds the ported chi and Go router suites, and `tests/integration` the tests that use
   several libraries together.
-- `tests/fuzz` holds the fuzzer of the HTTP parser, built with `-DKI_BUILD_FUZZERS=ON` and Clang.
+- `tests/fuzz` holds the fuzzers of what clients send, built with `-DKI_BUILD_FUZZERS=ON` and Clang.
 - `tests/consumer` is a separate project built against the installed package; `conan create` runs it.
 - `ki/detail/` holds private headers and sources, which are not installed.
 
@@ -243,7 +243,7 @@ container. It uses Apple's [container](https://github.com/apple/container) (`bre
 python3 scripts/linux_check.py                  # both compilers
 python3 scripts/linux_check.py --compiler gcc-15
 python3 scripts/linux_check.py --engine docker  # skip Apple's container
-python3 scripts/linux_check.py --sanitizers     # the sanitizers and the fuzzer instead
+python3 scripts/linux_check.py --sanitizers     # the sanitizers and the fuzzers instead
 ```
 
 The two engines keep separate images and Conan cache volumes, so the first run on each builds the

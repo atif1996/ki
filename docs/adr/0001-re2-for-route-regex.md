@@ -1,6 +1,5 @@
 # ADR 0001: RE2 for regular expressions in route patterns
 
-- Status: accepted
 - Date: 2026-10-31
 - Plan: Phase 2 (T2.2), decision "Regex params"
 
