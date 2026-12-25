@@ -16,6 +16,9 @@ struct HostRouter::State {
     std::map<std::string, Handler, std::less<>> wildcards{};
     Handler fallback{};
     std::vector<Error> errors{};
+    // routers are those among the handlers, to freeze with this one.
+    std::vector<Router> routers{};
+    bool frozen = false;
 };
 
 namespace {
@@ -63,6 +66,9 @@ void HostRouter::route(std::string_view host, Handler handler) {
         state_->errors.push_back(Error{.status = Status::internal_server_error,
                                        .message = "host '" + std::string{host} + "': " + std::move(reason)});
     };
+    if (state_->frozen) {
+        return fail("routes cannot be added after the router is frozen");
+    }
     if (!handler) {
         return fail("nil handler");
     }
@@ -77,7 +83,29 @@ void HostRouter::route(std::string_view host, Handler handler) {
     }
 }
 
-void HostRouter::fallback(Handler handler) { state_->fallback = std::move(handler); }
+void HostRouter::fallback(Handler handler) {
+    if (state_->frozen) {
+        state_->errors.push_back(Error{.status = Status::internal_server_error,
+                                       .message = "the fallback cannot be set after the router is frozen"});
+        return;
+    }
+    state_->fallback = std::move(handler);
+}
+
+void HostRouter::route(std::string_view host, const Router& router) {
+    state_->routers.push_back(router);
+    route(host, Handler{router});
+}
+
+void HostRouter::fallback(const Router& router) {
+    state_->routers.push_back(router);
+    fallback(Handler{router});
+}
+
+void HostRouter::freeze() {
+    state_->frozen = true;
+    std::ranges::for_each(state_->routers, &Router::freeze);
+}
 
 std::vector<Error> HostRouter::errors() const { return state_->errors; }
 

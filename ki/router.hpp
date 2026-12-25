@@ -136,8 +136,13 @@ public:
     KI_EXPORT HostRouter();
 
     KI_EXPORT void route(std::string_view host, Handler handler);
+    KI_EXPORT void route(std::string_view host, const Router& router);
     KI_EXPORT void fallback(Handler handler);
+    KI_EXPORT void fallback(const Router& router);
     [[nodiscard]] KI_EXPORT std::vector<Error> errors() const;
+
+    // freeze stops further registration here and in the Routers given to it; the server calls it before serving.
+    KI_EXPORT void freeze();
 
     KI_EXPORT asio::awaitable<Result> operator()(Request& request, Response& response) const;
 

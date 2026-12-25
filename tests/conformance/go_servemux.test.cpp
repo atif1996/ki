@@ -319,6 +319,20 @@ TEST_CASE("HostRouter routes by host, falling back for other hosts") {
 
 // T2.20 (go: TestStripPortFromHost). ki rejects a host with a port at registration instead of keeping a
 // pattern that can never match.
+TEST_CASE("HostRouter refuses changes once frozen, and so do the routers it was given") {
+    ki::HostRouter hosts;
+    ki::Router inner;
+    hosts.route("a.example", inner);
+    hosts.freeze();
+    const auto nothing = [](ki::Request&, ki::Response&) -> asio::awaitable<ki::Result> { co_return ki::Result{}; };
+    hosts.route("b.example", nothing);
+    hosts.fallback(nothing);
+    REQUIRE(hosts.errors().size() == 2);
+    REQUIRE(inner.errors().empty());
+    inner.get("/", nothing);
+    REQUIRE(inner.errors().size() == 1);
+}
+
 TEST_CASE("HostRouter ignores the port and the case of the host") {
     ki::HostRouter hosts;
     hosts.route("example.com", named("ok"));

@@ -65,7 +65,7 @@ struct ServerOptions {
 // Like Router, a Server is a handle to shared state. It serves until shutdown, or until its executor stops.
 class Server {
 public:
-    // A Router is frozen, and listen fails if either kind of router has registration errors.
+    // The router is frozen, and listen fails if it has registration errors.
     KI_EXPORT explicit Server(const Router& router, ServerOptions options = {});
     KI_EXPORT explicit Server(const HostRouter& router, ServerOptions options = {});
     KI_EXPORT explicit Server(Handler handler, ServerOptions options = {});

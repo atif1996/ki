@@ -113,6 +113,7 @@ Server::Server(const Router& router, ServerOptions options) : state_{make_state(
 
 Server::Server(const HostRouter& router, ServerOptions options) : state_{make_state(router, std::move(options))} {
     state_->errors = router.errors();
+    HostRouter{router}.freeze();
 }
 
 Server::Server(Handler handler, ServerOptions options) : state_{make_state(std::move(handler), std::move(options))} {
