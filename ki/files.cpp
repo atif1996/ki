@@ -128,8 +128,7 @@ bool read_part(OpenFile& file, std::size_t size, bool last) {
 template <typename F, typename T = std::invoke_result_t<F>>
 asio::awaitable<std::expected<T, Error>> on(asio::any_io_executor executor, F function) {
     auto [exception, value] = co_await asio::co_spawn(
-        asio::make_strand(std::move(executor)),
-        [function = std::move(function)]() -> asio::awaitable<T> { co_return function(); },
+        asio::make_strand(executor), [function = std::move(function)]() -> asio::awaitable<T> { co_return function(); },
         asio::as_tuple(asio::use_awaitable));
     if (exception) {
         co_return std::unexpected(Error{.message = {}, .cause = std::make_error_code(std::errc::operation_canceled)});
