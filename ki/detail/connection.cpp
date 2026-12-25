@@ -287,8 +287,8 @@ Connection::~Connection() {
 asio::awaitable<void> Connection::run(std::shared_ptr<Connection> self) {
     co_await asio::this_coro::throw_if_cancelled(false);
     auto next = Next::request;
-    while (next == Next::request && co_await self->read_head()) {
-        next = co_await self->serve_request();
+    while (next == Next::request) {
+        next = co_await self->read_head() ? co_await self->serve_request() : Next::close;
     }
     co_await self->close(next);
     self->clear_deadline();

@@ -2,7 +2,7 @@
 """Phase 0 repository checks for ki.
 
 Subcommands:
-    policy     T0.13: no ``throw`` or ``substr`` in the library sources.
+    policy     T0.13: no ``throw``, ``substr`` or loop conditions GCC miscompiles in the library sources.
     versions   T0.9: CMakeLists.txt, vcpkg.json and the Conan recipe agree on the version.
     deps       T0.12: the Conan graph and vcpkg manifest contain no forbidden dependencies.
     consumers  T0.5, T0.7, T0.8a, T0.12: install ki with plain CMake, then build and run a
@@ -39,11 +39,14 @@ POLICY_RULES = {
     "throw": re.compile(r"\bthrow\b"),
     # substr throws std::out_of_range; ki::detail::sub clamps instead.
     "substr": re.compile(r"\.substr\("),
+    # GCC 15 evaluates the co_await whatever the other operand is, in a loop's condition only.
+    "co_await with && or || in a loop condition": re.compile(
+        r"\b(?:while|for) \((?=.*(?:&&|\|\|)).*\bco_await\b"),
 }
 
 
 def check_policy(_args):
-    """Fail if library headers or sources throw or call substr."""
+    """Fail if library headers or sources break a policy rule."""
     offenders = []
     for directory in ("ki",):
         for path in sorted((ROOT / directory).rglob("*")):
@@ -58,7 +61,7 @@ def check_policy(_args):
     if offenders:
         print("not allowed in ki's library code:", *offenders, sep="\n  ")
         return 1
-    print("policy: no throw or substr in the library code under ki/")
+    print("policy: the library code under ki/ follows every rule")
     return 0
 
 
