@@ -23,6 +23,9 @@ Handler strip_prefix(std::string_view prefix, Handler next) {
         }
         const auto rest = detail::sub(path, prefix.size());
         context.route_path = rest.empty() ? std::string{"/"} : std::string{rest};
+        // For a handler that goes by what a catch-all matched, such as serve_files.
+        context.rest_path =
+            context.route_path.starts_with('/') ? std::string{detail::sub(context.route_path, 1)} : context.route_path;
         co_return co_await next(req, res);
     };
 }

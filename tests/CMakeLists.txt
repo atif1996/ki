@@ -36,6 +36,8 @@ catch_discover_tests(ki_integration_tests DISCOVERY_MODE PRE_TEST)
 # server: a server on a loopback port, driven byte by byte.
 add_executable(ki_server_tests
   integration/server.test.cpp
+  integration/server_blocking.test.cpp
+  integration/server_files.test.cpp
   integration/server_limits.test.cpp
   integration/server_load.test.cpp
   integration/server_time.test.cpp)

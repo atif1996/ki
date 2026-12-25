@@ -5,10 +5,12 @@ configure_file("${PROJECT_SOURCE_DIR}/cmake/version.hpp.in" "${PROJECT_BINARY_DI
 ki_add_library(ki
   SOURCES
     body_limit.cpp
+    detail/byte_range.cpp
     detail/connection.cpp
     detail/http1_parser.cpp
     detail/http_date.cpp
     detail/tree.cpp
+    files.cpp
     headers.cpp
     host_router.cpp
     query.cpp
@@ -27,6 +29,7 @@ ki_add_library(ki
     body_limit.hpp
     context.hpp
     error.hpp
+    files.hpp
     handler.hpp
     headers.hpp
     ki.hpp
@@ -45,10 +48,15 @@ ki_add_library(ki
   MODULE ki.cppm
   TESTS
     context.test.cpp
-    # The parser is private, so a shared ki does not export it; its test compiles its own copy.
+    # Private code is not exported by a shared ki, so its tests compile their own copy.
+    detail/byte_range.cpp
+    detail/byte_range.test.cpp
     detail/http1_parser.cpp
     detail/http1_parser.test.cpp
+    detail/http_date.cpp
+    detail/http_date.test.cpp
     detail/strings.test.cpp
+    files.test.cpp
     headers.test.cpp
     query.test.cpp
     response.test.cpp

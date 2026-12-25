@@ -6,6 +6,7 @@
 #include <ki/body_limit.hpp>
 #include <ki/context.hpp>
 #include <ki/error.hpp>
+#include <ki/files.hpp>
 #include <ki/handler.hpp>
 #include <ki/headers.hpp>
 #include <ki/query.hpp>

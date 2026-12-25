@@ -199,6 +199,9 @@ public:
         return data_.empty() && !receive(limit) && data_.empty();
     }
 
+    // unread is what arrived and was not taken.
+    [[nodiscard]] std::string_view unread() const { return data_; }
+
     bool was_reset = false;
 
 private:
