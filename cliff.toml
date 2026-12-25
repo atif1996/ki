@@ -1,7 +1,8 @@
 # Release notes from Conventional Commits, by git-cliff (https://git-cliff.org).
 # release.yml runs: git-cliff --strip header <previous full release>..<tag>,
 # into notes.md. Pre-releases get no notes.
-# Commits on main are squash-merged PR titles, so each PR is one line.
+# Commits on main are squash-merged PRs: the title, then the description. Each PR
+# is one line, with the "Release notes" section of its description below it.
 
 [changelog]
 header = ""
@@ -10,7 +11,15 @@ body = """
 ### {{ group | striptags | trim }}
 {% for commit in commits %}
 - {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first }}\
-{% if commit.breaking %} (breaking){% endif %}
+{% if commit.breaking %} (breaking){% endif %}\
+{% if commit.body and commit.body is containing("## Release notes") %}\
+{% set notes = commit.body | split(pat="## Release notes") | last | split(pat="\n## ") | first | trim %}\
+{% if notes %}
+{% for line in notes | split(pat="\n") %}
+{% if line | trim %}{{ "  " }}{{ line | trim_end }}{% endif %}\
+{% endfor %}\
+{% endif %}\
+{% endif %}
 {%- endfor %}
 {% endfor %}
 """
