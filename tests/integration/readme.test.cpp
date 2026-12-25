@@ -9,6 +9,7 @@
 #include <asio/detached.hpp>
 #include <asio/io_context.hpp>
 #include <asio/signal_set.hpp>
+#include <asio/strand.hpp>
 #include <asio/thread_pool.hpp>
 #include <asio/use_awaitable.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -57,7 +58,8 @@ ki::Router make_router(asio::thread_pool& pool) {
     });
     router.get("/report", [&pool](ki::Request&, ki::Response& res) -> asio::awaitable<ki::Result> {
         const auto text = co_await asio::co_spawn(
-            pool, []() -> asio::awaitable<std::string> { co_return slow_query(); }, asio::use_awaitable);
+            asio::make_strand(pool), []() -> asio::awaitable<std::string> { co_return slow_query(); },
+            asio::use_awaitable);
         co_return co_await res.text(text);
     });
     return router;

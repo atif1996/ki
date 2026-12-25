@@ -20,7 +20,7 @@ ki::Router make_router(asio::thread_pool& pool) {
     });
     router.get("/report", [&pool](ki::Request&, ki::Response& res) -> asio::awaitable<ki::Result> {
         const auto text = co_await asio::co_spawn(
-            pool, []() -> asio::awaitable<std::string> { co_return slow_query(); }, asio::use_awaitable);
+            asio::make_strand(pool), []() -> asio::awaitable<std::string> { co_return slow_query(); }, asio::use_awaitable);
         co_return co_await res.text(text);
     });
     return router;
@@ -50,7 +50,8 @@ int serve(asio::ip::port_type port) {
 ```
 
 - **Threads are yours.** `Server` runs on the `io_context` you give it. A handler that blocks holds up other
-  requests, so blocking work goes to an `asio::thread_pool`, as `/report` does. The pool's queue has no limit.
+  requests, so blocking work goes to an `asio::thread_pool`, as `/report` does. The strand is needed: without it,
+  Asio can cancel the work from another of the pool's threads while it runs. The pool's queue has no limit.
 - **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers, 60 s idle and 30 s
   without a byte moving. `ki::ServerOptions` changes them, and `ki::body_limit(bytes)` changes the body's for a route.
 - **Plain HTTP only.** Listen on `127.0.0.1` behind a proxy that terminates TLS, such as nginx, Caddy or Envoy, which

@@ -11,6 +11,7 @@
 
 #include <asio/as_tuple.hpp>
 #include <asio/co_spawn.hpp>
+#include <asio/strand.hpp>
 #include <asio/use_awaitable.hpp>
 
 #include <algorithm>
@@ -122,11 +123,13 @@ bool read_part(OpenFile& file, std::size_t size, bool last) {
            (!last || version_of(file.path) == file.version);
 }
 
-// on runs a blocking function on executor and waits for it.
+// on runs a blocking function on executor and waits for it. The strand keeps a cancellation, which Asio delivers
+// through the same executor, from running at the same time on another of its threads.
 template <typename F, typename T = std::invoke_result_t<F>>
 asio::awaitable<std::expected<T, Error>> on(asio::any_io_executor executor, F function) {
     auto [exception, value] = co_await asio::co_spawn(
-        std::move(executor), [function = std::move(function)]() -> asio::awaitable<T> { co_return function(); },
+        asio::make_strand(std::move(executor)),
+        [function = std::move(function)]() -> asio::awaitable<T> { co_return function(); },
         asio::as_tuple(asio::use_awaitable));
     if (exception) {
         co_return std::unexpected(Error{.message = {}, .cause = std::make_error_code(std::errc::operation_canceled)});

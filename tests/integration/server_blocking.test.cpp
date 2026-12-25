@@ -4,6 +4,7 @@
 
 #include <asio/cancel_after.hpp>
 #include <asio/co_spawn.hpp>
+#include <asio/strand.hpp>
 #include <asio/thread_pool.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -21,7 +22,7 @@ TEST_CASE("blocking work gives its result to the handler", "[REQ-KISERVE-029]") 
         const auto before = co_await asio::this_coro::executor;
         std::thread::id worker;
         const auto text = co_await asio::co_spawn(
-            pool,
+            asio::make_strand(pool),
             [&]() -> asio::awaitable<std::string> {
                 worker = std::this_thread::get_id();
                 if (req.path() == "/throw") {
@@ -47,7 +48,7 @@ TEST_CASE("other requests are answered while the pool is blocked", "[REQ-KISERVE
                           if (req.path() == "/slow") {
                               ++waiting;
                               co_await asio::co_spawn(
-                                  pool,
+                                  asio::make_strand(pool),
                                   [&]() -> asio::awaitable<void> {
                                       release.get_future().wait();
                                       co_return;
@@ -70,14 +71,14 @@ TEST_CASE("other requests are answered while the pool is blocked", "[REQ-KISERVE
 }
 
 TEST_CASE("a cancelled handler waits for blocking work that is using its request", "[REQ-KISERVE-029]") {
-    asio::thread_pool pool{1};
+    asio::thread_pool pool{2};
     std::atomic<bool> started = false;
     std::atomic<bool> work_done = false;
     std::atomic<bool> handler_first = false;
     std::string seen;
     TestServer server{[&](Request& req, Response&) -> Task {
         co_await asio::co_spawn(
-            pool,
+            asio::make_strand(pool),
             [&, stop = req.context().stop_token()]() -> asio::awaitable<void> {
                 started = true;
                 while (!stop.stop_requested()) {
