@@ -7,6 +7,9 @@ function(ki_target_warnings target)
   else()
     target_compile_options(${target} PRIVATE
       -Wall -Wextra -Wpedantic -Wconversion -Wshadow
+      # False alarms in GCC 15 about coroutine frames, once it inlines Asio's.
+      $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>
+      $<$<CXX_COMPILER_ID:GNU>:-Wno-mismatched-new-delete>
       $<$<BOOL:${KI_WARNINGS_AS_ERRORS}>:-Werror>)
   endif()
 endfunction()
