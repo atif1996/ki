@@ -55,8 +55,9 @@ python tools/pr_check.py --base origin/main                             # before
 - A spike answers a question in its issue; its code stays on a branch.
 - PR titles and commit subjects are Conventional Commits: `<type>(<scope>): <summary>`,
   type one of feat, fix, perf, refactor, docs, test, build, ci, chore, revert, with `!`
-  after the type for a breaking change. PRs are squash-merged, so the title becomes the
-  commit on main and a line in the release notes.
+  after the type for a breaking change. PRs are squash-merged: the title and description
+  become the commit on main, and the title and the description's "Release notes" section
+  become the release notes. List there the features, bug fixes and issues closed.
 - Fill in the PR template, and run `python tools/pr_check.py --base origin/main` before
   asking for review.
 - Write concisely. Requirements, ADRs, records, code comments, commit messages, issues and PR
