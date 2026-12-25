@@ -62,7 +62,7 @@ internally. The guarantee is that ki never *throws* for expected conditions, not
 | Request and Response | Concrete classes, not interfaces. The transport (HTTP/1.1 connection, test recorder, later HTTP/2) sits behind `ki::detail::ResponseTransport` / `BodySource`. Response always tracks status, bytes written and state, so middleware never wraps it. |
 | Handler type | `std::function<asio::awaitable<Result>(Request&, Response&)>`. `std::move_only_function` was planned but libc++ does not ship it yet; handlers needing move-only state hold it through `std::shared_ptr`. Revisit when libc++ ships it. |
 | Request values | `ki::ContextKey<T>` identified by name (works across shared libraries, may be declared `inline` in a header), with a compile-time type fingerprint so a name reused with another type reads as absent. Accessed through `req.set` / `get` / `value_or` / `with`. |
-| Cancellation | Every root coroutine ki spawns disables Asio's `throw_if_cancelled`, which otherwise makes each `co_await` after a cancellation throw. Cancellation reaches handlers only as `operation_aborted` error codes. |
+| Cancellation | Every root coroutine ki spawns disables Asio's `throw_if_cancelled`, which otherwise makes each `co_await` after a cancellation throw. Cancellation reaches handlers only as error codes equal to `std::errc::operation_canceled`. |
 | C++ modules | Headers are the interface. Each library also has a module that re-exports its header API (`import ki;`, `ki.log`, `ki.test`), built as a separate static target (`ki::ki_module`, ...) so header users never depend on module support. `KI_MODULES=AUTO` compiles a module exporting an Asio coroutine at configure time and builds the modules only if it works; elsewhere the build falls back to headers. In December 2026 the check passes on Clang 19, 21 and 23 and fails on Apple Clang 21 and GCC 14, 15 and 16.2. CI builds modules on Clang 21 and checks the fallback on GCC 15. |
 | Version source | `project(ki VERSION …)` in `CMakeLists.txt`. The Conan recipe reads it; `vcpkg.json` duplicates it and T0.9 catches drift. |
 | License | MPL-2.0: changes to ki's files stay open, programs using ki may carry any license, and static linking, templates and modules impose nothing further (LGPL's relinking rule would). Ported chi, go-radix and Go code keeps its notices in `LICENSE-THIRD-PARTY.md`. |
@@ -160,7 +160,7 @@ Phase 5 (T5.18), where the server fires its connection events.
 | T1.5 | Context map | Typed set/get on a request; a missing key yields no value; values do not leak between requests |
 | T1.6 | Result propagation | An `unexpected` returned by a handler reaches the outermost middleware unchanged |
 | T1.7 | Recorder | Captures status, headers and body; runs a handler to completion without a socket |
-| T1.8 | Cancellation | The recorder can cancel a running handler; the handler observes `operation_aborted` and returns |
+| T1.8 | Cancellation | The recorder can cancel a running handler; the handler observes `std::errc::operation_canceled` and returns |
 | T1.9 | Exception neutrality | A handler that throws through the recorder leaves the recorder and response in a valid, inspectable state |
 | T1.10 | Log level filtering | A call below the active level performs no formatting (a counting formatter is never invoked) |
 | T1.11 | Structured log output | The JSON sink emits one valid JSON object per record that parses back with matching fields; the text sink emits quoted `key=value` pairs |

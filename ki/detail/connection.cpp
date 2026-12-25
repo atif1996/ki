@@ -458,9 +458,10 @@ asio::awaitable<Result> Connection::more_input() {
         }
     }
     if (read_error_) {
+        const bool was_cancelled = context_ && context_->get().cause();
         co_return std::unexpected(Error{.status = timed_out_ ? Status::request_timeout : Status::bad_request,
                                         .message = "the client stopped sending",
-                                        .cause = read_error_});
+                                        .cause = was_cancelled ? cancelled().cause : read_error_});
     }
     co_return Result{};
 }

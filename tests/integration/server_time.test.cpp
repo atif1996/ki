@@ -27,13 +27,11 @@ Task size(Request& req, Response& res) {
     co_return co_await res.text(std::to_string(body->size()));
 }
 
-template <typename F>
-void require_within(Clock::duration least, F&& f) {
-    const auto begin = Clock::now();
-    f();
+// require_acted checks when a limit acted. begin is taken before the server can start its clock.
+void require_acted(Clock::time_point begin, Clock::duration limit) {
     const auto took = Clock::now() - begin;
-    REQUIRE(took >= least / 2);  // the server may have started its clock well before this thread ran
-    REQUIRE(took < least + slack);
+    REQUIRE(took >= limit);
+    REQUIRE(took < limit + slack);
 }
 
 // Seen is how a handler that waits saw its request end.
@@ -61,17 +59,19 @@ struct Seen {
 
 TEST_CASE("a client that stops within its headers is disconnected", "[REQ-KISERVE-014]") {
     TestServer server{hello, {.header_timeout = 100ms}};
+    auto begin = Clock::now();
     Client client{server.endpoint};
     client.send("GET / HTTP/1.1\r\nHo");
-    require_within(50ms, [&] { REQUIRE(client.closed()); });
+    REQUIRE(client.closed());
+    require_acted(begin, 100ms);
     // Sending slowly does not help: the limit is on the whole head.
+    begin = Clock::now();
     Client slow{server.endpoint};
     slow.send("GET / HTTP/1.1\r\nX: ");
-    require_within(50ms, [&] {
-        while (slow.try_send("a") && slow.socket().available() == 0) {
-            std::this_thread::sleep_for(10ms);
-        }
-    });
+    while (slow.try_send("a") && slow.socket().available() == 0) {
+        std::this_thread::sleep_for(10ms);
+    }
+    require_acted(begin, 100ms);
     Client silent{server.endpoint};
     REQUIRE(silent.closed());
 }
@@ -81,22 +81,28 @@ TEST_CASE("the header limit applies to every request of a connection", "[REQ-KIS
     Client client{server.endpoint};
     REQUIRE(client.request(get("/")).status == 200);
     std::this_thread::sleep_for(200ms);  // idle, which is another limit
+    const auto begin = Clock::now();
     client.send("GET / HT");
-    require_within(100ms, [&] { REQUIRE(client.closed()); });
+    REQUIRE(client.closed());
+    require_acted(begin, 100ms);
 }
 
 TEST_CASE("an idle connection is closed", "[REQ-KISERVE-015]") {
     TestServer server{hello, {.idle_timeout = 150ms}};
     Client client{server.endpoint};
+    const auto begin = Clock::now();
     REQUIRE(client.request(get("/")).status == 200);
-    require_within(150ms, [&] { REQUIRE(client.closed()); });
+    REQUIRE(client.closed());
+    require_acted(begin, 150ms);
 }
 
 TEST_CASE("a client that stops sending its body is disconnected", "[REQ-KISERVE-016]") {
     TestServer server{size, {.stall_timeout = 150ms}};
     Client client{server.endpoint};
+    const auto begin = Clock::now();
     client.send("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nabc");
-    require_within(150ms, [&] { REQUIRE(client.closed()); });
+    REQUIRE(client.closed());
+    require_acted(begin, 150ms);
 }
 
 TEST_CASE("a stalled transfer cancels its request", "[REQ-KISERVE-016][REQ-KISERVE-022]") {
@@ -225,7 +231,9 @@ TEST_CASE("shutdown cancels what is left at its deadline", "[REQ-KISERVE-020]") 
     Client client{server.endpoint};
     client.send(get("/"));
     REQUIRE(eventually([&] { return seen.started.load(); }));
-    require_within(100ms, [&] { REQUIRE_FALSE(server.shutdown(100ms)); });
+    const auto begin = Clock::now();
+    REQUIRE_FALSE(server.shutdown(100ms));
+    require_acted(begin, 100ms);
     REQUIRE(eventually([&] { return seen.done.load(); }));
     REQUIRE(seen.error == asio::error::operation_aborted);
     REQUIRE(seen.cause == CancelCause::server_stopping);
@@ -272,17 +280,18 @@ TEST_CASE("a client that leaves is not reported as an exception", "[REQ-KISERVE-
     REQUIRE(server.errors().empty());
 }
 
-TEST_CASE("a client that leaves while sending its body fails the read", "[REQ-KISERVE-021]") {
+TEST_CASE("a client that leaves while sending its body cancels the read", "[REQ-KISERVE-021][REQ-KISERVE-022]") {
     std::promise<ki::Error> failed;
     TestServer server{[&](Request& req, Response&) -> Task {
         auto body = co_await req.read_all(1000);
         failed.set_value(body ? ki::Error{} : body.error());
-        co_return Result{};
+        co_return body ? Result{} : Result{std::unexpected(body.error())};
     }};
     Client client{server.endpoint};
     client.send("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nabc");
-    client.close();
-    REQUIRE(failed.get_future().get().cause);
+    client.close_sending();
+    REQUIRE(failed.get_future().get().cause == std::errc::operation_canceled);
+    REQUIRE(client.read().status == 400);
 }
 
 TEST_CASE("the server's request limit answers 503 and the connection goes on", "[REQ-KISERVE-023]") {
@@ -296,7 +305,9 @@ TEST_CASE("the server's request limit answers 503 and the connection goes on", "
                       },
                       {.request_timeout = 100ms}};
     Client client{server.endpoint};
-    require_within(100ms, [&] { REQUIRE(client.request(get("/slow")).status == 503); });
+    const auto begin = Clock::now();
+    REQUIRE(client.request(get("/slow")).status == 503);
+    require_acted(begin, 100ms);
     REQUIRE(client.request(get("/")).body == "quick");
 }
 
@@ -324,13 +335,12 @@ TEST_CASE("a time limit ends a response to a client that closed its sending side
                       },
                       {.request_timeout = 100ms}};
     Client client{server.endpoint};
+    const auto begin = Clock::now();
     client.send(get("/"));
     client.close_sending();
-    require_within(100ms, [&] {
-        const auto give_up = Clock::now() + 2 * slack;
-        while (client.receive() && Clock::now() < give_up) {
-        }
-    });
+    while (client.receive() && Clock::now() < begin + 2 * slack) {
+    }
+    require_acted(begin, 100ms);
 }
 
 TEST_CASE("a time limit ends a single long write", "[REQ-KISERVE-023]") {
@@ -370,11 +380,13 @@ TEST_CASE("a time limit ends a response to a client that stopped receiving", "[R
     for (const bool half_closed : {false, true}) {
         ended = false;
         Client client{server.endpoint};
+        const auto begin = Clock::now();
         client.send(get("/"));
         if (half_closed) {
             client.close_sending();
         }
-        require_within(150ms, [&] { REQUIRE(eventually([&] { return ended.load(); }, 5s)); });
+        REQUIRE(eventually([&] { return ended.load(); }, 5s));
+        require_acted(begin, 200ms);
         REQUIRE(cause == (half_closed ? CancelCause::client_left : CancelCause::deadline_passed));
         REQUIRE(error == std::errc::operation_canceled);
     }
