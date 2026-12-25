@@ -3,10 +3,10 @@
 
 Runs the steps of the CI Linux jobs for each compiler: a shared development build with tests and warnings as
 errors, conan create for static and shared packages, the plain CMake consumer checks, and a Ninja build that
-builds the C++ modules where the compiler can. The repository is
-copied into the container, so Linux builds never touch the host's build/ directory. Each compiler keeps its
-Conan package cache in a named volume, so only the first run builds dependencies, and all compilers share
-one download cache volume, so dependency sources cross the network once.
+builds the C++ modules where the compiler can. With --sanitizers it runs the sanitizer and fuzzing jobs
+instead. The repository is copied into the container, so Linux builds never touch the host's build/ directory.
+Each compiler keeps its Conan package cache in a named volume, so only the first run builds dependencies, and all
+compilers share one download cache volume, so dependency sources cross the network once.
 
 The container engine is Apple's container when its service is running, and otherwise any Docker engine, such as
 Colima or Docker Desktop. The two engines keep separate images and volumes.
@@ -32,7 +32,7 @@ COMPILERS = {
     "clang-21": ("clang-21", "clang++-21", "ON"),
 }
 
-STEPS = """
+SETUP = """
 set -euo pipefail
 mkdir -p /work
 tar -C /src --exclude=./build --exclude=./tests/consumer/build -cf - . | tar -C /work -xf -
@@ -48,6 +48,9 @@ core.net.http:max_retries=10
 core.download:retry=10
 core.download:retry_wait=3
 CONF
+"""
+
+STEPS = SETUP + """
 echo "::: {name}: shared build and tests"
 conan build . -s compiler.cppstd=23 -o "&:shared=True" -c user.project:werror=True --build=missing
 echo "::: {name}: conan create (static)"
@@ -62,6 +65,25 @@ conan build . -s compiler.cppstd=23 -c user.project:werror=True -c user.project:
     -c tools.cmake.cmaketoolchain:generator=Ninja -c tools.cmake.cmake_layout:build_folder=build/modules \\
     --build=missing 2>&1 | tee modules.log
 grep "ki: C++ modules" modules.log
+echo "::: {name}: all steps passed"
+"""
+
+
+# Each sanitizer job's compiler, -fsanitize value and further flags, and whether it also fuzzes.
+SANITIZERS = {
+    "address,undefined": ("gcc-15", '"-fno-sanitize-recover=undefined", "-fno-omit-frame-pointer", ', False),
+    "thread": ("clang-21", "", True),
+}
+
+SANITIZER_STEPS = SETUP + """
+echo "::: {name}: {sanitizer} sanitizer"
+conan build . -s compiler.cppstd=23 --build=missing \\
+    -c '&:tools.build:cxxflags=["-fsanitize={sanitizer}", {flags}"-g"]' \\
+    -c '&:tools.build:exelinkflags=["-fsanitize={sanitizer}"]' \\
+    -c '&:tools.build:sharedlinkflags=["-fsanitize={sanitizer}"]'
+if {fuzz}; then
+    python3 scripts/ci_checks.py fuzz --deps build/Release/generators
+fi
 echo "::: {name}: all steps passed"
 """
 
@@ -89,6 +111,8 @@ def main():
     parser.add_argument("--compiler", choices=[*COMPILERS, "all"], default="all")
     parser.add_argument("--engine", choices=["auto", "container", "docker"], default="auto",
                         help="auto picks Apple's container when its service is running, otherwise Docker")
+    parser.add_argument("--sanitizers", action="store_true",
+                        help="run the sanitizers and the fuzzer, each with its CI compiler, instead of the builds")
     args = parser.parse_args()
 
     engine = args.engine
@@ -105,9 +129,13 @@ def main():
 
     names = list(COMPILERS) if args.compiler == "all" else [args.compiler]
     failed = []
-    for name in names:
-        cc, cxx, modules = COMPILERS[name]
-        script = STEPS.format(name=name, cc=cc, cxx=cxx, modules=modules)
+    jobs = [(name, STEPS, {"modules": COMPILERS[name][2]}) for name in names]
+    if args.sanitizers:
+        jobs = [(name, SANITIZER_STEPS, {"sanitizer": sanitizer, "flags": flags, "fuzz": str(fuzz).lower()})
+                for sanitizer, (name, flags, fuzz) in SANITIZERS.items() if name in names]
+    for name, steps, values in jobs:
+        cc, cxx, _ = COMPILERS[name]
+        script = steps.format(name=name, cc=cc, cxx=cxx, **values)
         code = run([engine, "run", "--rm", *resources,
                     "-v", f"{ROOT}:/src:ro",
                     "-v", f"ki-conan-{name}:/root/.conan2",

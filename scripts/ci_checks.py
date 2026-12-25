@@ -7,6 +7,7 @@ Subcommands:
     deps       T0.12: the Conan graph and vcpkg manifest contain no forbidden dependencies.
     consumers  T0.5, T0.7, T0.8a, T0.12: install ki with plain CMake, then build and run a
                find_package consumer and an add_subdirectory consumer against it.
+    fuzz       T6.8: build the HTTP parser's fuzzer with the Clang in CXX and run it for a time.
 """
 
 import argparse
@@ -145,6 +146,19 @@ def check_consumers(args):
     return 0
 
 
+def check_fuzz(args):
+    """Build the fuzzer and run it; a finding is written to the work directory and fails the check."""
+    work = Path(args.work_dir).resolve()
+    corpus = work / "corpus"
+    corpus.mkdir(parents=True, exist_ok=True)
+    run(["cmake", "-S", ROOT, "-B", work, "-DCMAKE_BUILD_TYPE=Release", "-DKI_BUILD_TESTS=OFF", "-DKI_BUILD_FUZZERS=ON",
+         "-DKI_MODULES=OFF", f"-DCMAKE_PREFIX_PATH={Path(args.deps).resolve()}"])
+    run(["cmake", "--build", work, "--target", "ki_fuzz_http1_parser", "--parallel"])
+    run([find_executable(work, "ki_fuzz_http1_parser"), corpus, f"-dict={ROOT / 'tests' / 'fuzz' / 'http.dict'}",
+         f"-max_total_time={args.seconds}", "-max_len=4096", "-print_final_stats=1", f"-artifact_prefix={work}/"])
+    return 0
+
+
 def main():
     """Parse arguments and dispatch to the selected check."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -160,6 +174,11 @@ def main():
     consumers.add_argument("--shared", action="store_true")
     consumers.add_argument("--work-dir", default=str(ROOT / "build" / "consumer-check"))
     consumers.set_defaults(func=check_consumers)
+    fuzz = sub.add_parser("fuzz")
+    fuzz.add_argument("--deps", required=True, help="directory holding the dependencies' CMake config files")
+    fuzz.add_argument("--seconds", type=int, default=60)
+    fuzz.add_argument("--work-dir", default=str(ROOT / "build" / "fuzz"))
+    fuzz.set_defaults(func=check_fuzz)
     args = parser.parse_args()
     return args.func(args)
 
