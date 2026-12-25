@@ -54,7 +54,7 @@ Middleware timeout(std::chrono::steady_clock::duration limit) {
             if (ended.exception) {
                 std::rethrow_exception(ended.exception);
             }
-            if (state->expired && !ended.result && !res.headers_sent()) {
+            if (state->expired && !res.headers_sent()) {
                 co_return std::unexpected(Error{.status = Status::service_unavailable,
                                                 .message = "the request took too long",
                                                 .cause = std::make_error_code(std::errc::timed_out)});

@@ -535,6 +535,7 @@ void Connection::wait_until(std::chrono::steady_clock::time_point time) {
             return;
         }
         self->timed_out_ = true;
+        self->cancel_request(CancelCause::client_stalled);
         (void)self->socket_.close(error);
     });
 }

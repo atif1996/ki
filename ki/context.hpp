@@ -61,6 +61,7 @@ private:
 // CancelCause is why a request's work was cancelled.
 enum class CancelCause : std::uint8_t {
     client_left,      // nobody is waiting for the response
+    client_stalled,   // the request or response body made no progress for ServerOptions::stall_timeout
     deadline_passed,  // the time allowed by the server or by ki::timeout ran out
     server_stopping,  // Server::shutdown reached its deadline
 };

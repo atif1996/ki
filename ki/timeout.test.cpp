@@ -75,6 +75,15 @@ TEST_CASE("a result reached in spite of the timeout stands", "[REQ-KISERVE-023]"
     REQUIRE(out.body == "partial");
 }
 
+TEST_CASE("a handler that hides its timeout and sends nothing is answered 503", "[REQ-KISERVE-023]") {
+    const auto out = run(ki::timeout(10ms)([](ki::Request&, ki::Response&) -> Task {
+        co_await pause(1h);
+        co_return ki::Result{};
+    }));
+    REQUIRE_FALSE(out.result);
+    REQUIRE(out.result.error().status == ki::Status::service_unavailable);
+}
+
 TEST_CASE("a nested timeout only brings the deadline forward", "[REQ-KISERVE-023]") {
     std::optional<Clock::time_point> outer;
     std::optional<Clock::time_point> inner;

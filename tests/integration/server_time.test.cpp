@@ -99,6 +99,26 @@ TEST_CASE("a client that stops sending its body is disconnected", "[REQ-KISERVE-
     require_within(150ms, [&] { REQUIRE(client.closed()); });
 }
 
+TEST_CASE("a stalled transfer cancels its request", "[REQ-KISERVE-016][REQ-KISERVE-022]") {
+    std::optional<CancelCause> cause;
+    std::atomic<bool> stopped = false;
+    std::atomic<bool> done = false;
+    TestServer server{[&](Request& req, Response&) -> Task {
+                          const auto token = req.context().stop_token();
+                          const auto body = co_await req.read_all(100);
+                          cause = req.context().cause();
+                          stopped = token.stop_requested();
+                          done = true;
+                          co_return body ? Result{} : Result{std::unexpected(body.error())};
+                      },
+                      {.stall_timeout = 100ms}};
+    Client client{server.endpoint};
+    client.send("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nabc");
+    REQUIRE(eventually([&] { return done.load(); }));
+    REQUIRE(cause == CancelCause::client_stalled);
+    REQUIRE(stopped);
+}
+
 TEST_CASE("a client that stops receiving is disconnected", "[REQ-KISERVE-016]") {
     std::atomic<bool> ended = false;
     TestServer server{[&](Request&, Response& res) -> Task {
@@ -156,10 +176,16 @@ TEST_CASE("every limit but the total time is on by default", "[REQ-KISERVE-018]"
     const ki::ServerOptions options;
     REQUIRE(options.header_timeout > 0s);
     REQUIRE(options.header_timeout <= 1min);
+    REQUIRE(options.idle_timeout > 0s);
     REQUIRE(options.idle_timeout <= 5min);
+    REQUIRE(options.stall_timeout > 0s);
     REQUIRE(options.stall_timeout <= 5min);
+    constexpr auto large = std::size_t{1} << 20U;
+    REQUIRE((options.max_header_bytes > 0 && options.max_header_bytes < large));
+    REQUIRE((options.max_header_count > 0 && options.max_header_count < large));
+    REQUIRE((options.max_target > 0 && options.max_target < large));
     REQUIRE_FALSE(options.request_timeout);
-    REQUIRE(options.max_body < (std::uint64_t{1} << 30U));
+    REQUIRE((options.max_body > 0 && options.max_body < (std::uint64_t{1} << 30U)));
 }
 
 TEST_CASE("shutdown lets a request in progress finish", "[REQ-KISERVE-019]") {
