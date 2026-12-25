@@ -143,7 +143,7 @@ jobs:
           -c '&:tools.build:cxxflags=["-fsanitize=thread", "-g"]'
           -c '&:tools.build:exelinkflags=["-fsanitize=thread"]'
           -c '&:tools.build:sharedlinkflags=["-fsanitize=thread"]'
-      - name: Fuzz the HTTP parser
+      - name: Fuzz what clients send
         run: python scripts/ci_checks.py fuzz --deps build/Release/generators
 
   checks:

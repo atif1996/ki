@@ -63,8 +63,8 @@ int serve(asio::ip::port_type port) {
 
 ### Time limits and cancellation
 
-`req.context()` works as Go's `context.Context`. Work is cancelled when the client leaves, a time limit passes or the
-server stops: what the handler awaits then fails with `asio::error::operation_aborted`.
+`req.context()` works as Go's `context.Context`. Work is cancelled when the client leaves or stalls, a time limit
+passes or the server stops: what the handler awaits then fails with `asio::error::operation_aborted`.
 
 | Go | ki |
 |---|---|

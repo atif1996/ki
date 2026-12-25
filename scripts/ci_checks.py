@@ -7,7 +7,7 @@ Subcommands:
     deps       T0.12: the Conan graph and vcpkg manifest contain no forbidden dependencies.
     consumers  T0.5, T0.7, T0.8a, T0.12: install ki with plain CMake, then build and run a
                find_package consumer and an add_subdirectory consumer against it.
-    fuzz       T6.8: build the HTTP parser's fuzzer with the Clang in CXX and run it for a time.
+    fuzz       T6.8: build the fuzzers with the Clang in CXX and run each for a time.
 """
 
 import argparse
