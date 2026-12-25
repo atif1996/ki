@@ -61,6 +61,9 @@ TEST_CASE("listen reports why it cannot serve", "[REQ-KISERVE-001]") {
     hosts.route("", hello);
     REQUIRE(ki::Server{hosts}.listen(io.get_executor(), {asio::ip::address_v4::loopback(), 0}).has_value() ==
             hosts.errors().empty());
+    ki::HostRouter outer;
+    outer.route("a.test", broken);
+    REQUIRE_FALSE(ki::Server{outer}.listen(io.get_executor(), {asio::ip::address_v4::loopback(), 0}));
 }
 
 TEST_CASE("serving freezes the router", "[REQ-KISERVE-001]") {

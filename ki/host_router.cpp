@@ -3,6 +3,7 @@
 #include <ki/detail/strings.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <string>
 #include <utility>
@@ -107,7 +108,13 @@ void HostRouter::freeze() {
     std::ranges::for_each(state_->routers, &Router::freeze);
 }
 
-std::vector<Error> HostRouter::errors() const { return state_->errors; }
+std::vector<Error> HostRouter::errors() const {
+    auto out = state_->errors;
+    for (const auto& router : state_->routers) {
+        std::ranges::move(router.errors(), std::back_inserter(out));
+    }
+    return out;
+}
 
 asio::awaitable<Result> HostRouter::operator()(Request& request, Response& response) const {
     const auto state = state_;
