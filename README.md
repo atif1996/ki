@@ -66,7 +66,6 @@ int serve(asio::ip::port_type port) {
   set `proxy_http_version 1.1`.
 - **Reachable only through the load balancer.** Traffic to ki is not encrypted. Listen on `127.0.0.1` when the proxy is
   on the same machine, and otherwise on a private network that lets only the load balancer in.
-- **Headers only.** `import ki;` does not offer the server yet.
 
 ### Time limits and cancellation
 
@@ -201,6 +200,8 @@ import ki;        // link ki::ki_module
 import ki.log;    // link ki::log_module
 import ki.test;   // link ki::test_module
 ```
+
+The server, file serving, `ki::timeout` and `ki::body_limit` are available only from the headers.
 
 The build decides whether to make them. With `KI_MODULES=AUTO`, the default, CMake compiles a module that
 exports an Asio coroutine and a file that imports it, and builds ki's modules only if that works; otherwise it
