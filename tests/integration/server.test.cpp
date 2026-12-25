@@ -294,6 +294,7 @@ TEST_CASE("a handler that throws ends only its own connection", "[REQ-KISERVE-00
         (void)co_await res.write("part");
         (void)co_await res.flush();
         throw 1;
+        co_return Result{};
     });
     TestServer server{router};
     Client other{server.endpoint};
