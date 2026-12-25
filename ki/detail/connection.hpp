@@ -95,6 +95,8 @@ private:
     asio::awaitable<Result> more_input();
     // parse_body parses what has arrived of the current request's body.
     Result parse_body();
+    // time_left is what the current handler's time limit leaves, if it has one.
+    [[nodiscard]] std::optional<std::chrono::steady_clock::duration> time_left() const;
     // must_stop is whether the current handler's writes should fail.
     asio::awaitable<bool> must_stop();
     asio::awaitable<Result> write_all(std::span<asio::const_buffer> parts);

@@ -351,6 +351,30 @@ TEST_CASE("a time limit ends a single long write", "[REQ-KISERVE-023]") {
     REQUIRE(Clock::now() < give_up);
 }
 
+TEST_CASE("a time limit ends a response to a client that stopped receiving", "[REQ-KISERVE-022][REQ-KISERVE-023]") {
+    std::atomic<bool> ended = false;
+    std::optional<CancelCause> cause;
+    TestServer server{[&](Request& req, Response& res) -> Task {
+                          const std::string part(1 << 20, 'a');
+                          while (co_await res.write(part)) {
+                          }
+                          cause = req.context().cause();
+                          ended = true;
+                          co_return Result{};
+                      },
+                      {.request_timeout = 200ms}};
+    for (const bool half_closed : {false, true}) {
+        ended = false;
+        Client client{server.endpoint};
+        client.send(get("/"));
+        if (half_closed) {
+            client.close_sending();
+        }
+        require_within(150ms, [&] { REQUIRE(eventually([&] { return ended.load(); }, 5s)); });
+        REQUIRE(cause == (half_closed ? CancelCause::client_left : CancelCause::deadline_passed));
+    }
+}
+
 TEST_CASE("a response cut by a time limit never looks complete", "[REQ-KISERVE-006][REQ-KISERVE-023]") {
     TestServer server{[](Request& req, Response& res) -> Task {
                           if (req.path() == "/length") {

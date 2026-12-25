@@ -490,14 +490,19 @@ Result Connection::parse_body() {
     return {};
 }
 
+std::optional<std::chrono::steady_clock::duration> Connection::time_left() const {
+    const auto deadline = context_ ? context_->get().deadline() : std::nullopt;
+    return deadline ? std::optional{*deadline - std::chrono::steady_clock::now()} : std::nullopt;
+}
+
 asio::awaitable<bool> Connection::must_stop() {
     if (!client_left_) {
         co_return co_await is_cancelled();
     }
     // A client that closed only its sending side, which looks the same as leaving, still gets its response in the
     // time allowed.
-    const auto deadline = context_ ? context_->get().deadline() : std::nullopt;
-    co_return deadline && *deadline <= std::chrono::steady_clock::now();
+    const auto left = time_left();
+    co_return left && *left <= left->zero();
 }
 
 asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> parts) {
@@ -505,8 +510,9 @@ asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> part
         if (co_await must_stop()) {
             co_return std::unexpected(cancelled());
         }
-        set_deadline(server_->options.stall_timeout);
-        // Not cancelled with the handler: the client may have received the part, and stall_timeout bounds the wait.
+        const auto stall = server_->options.stall_timeout;
+        set_deadline(std::min(stall, time_left().value_or(stall)));
+        // Not cancelled with the handler, as a client that closed only its sending side cancels that too.
         auto [error, n] =
             co_await socket_.async_write_some(parts, asio::bind_cancellation_slot(asio::cancellation_slot{}, checked));
         clear_deadline();
@@ -546,7 +552,9 @@ void Connection::wait_until(std::chrono::steady_clock::time_point time) {
             return;
         }
         self->timed_out_ = true;
-        self->cancel_request(CancelCause::client_stalled);
+        const auto left = self->time_left();
+        self->cancel_request(left && *left <= left->zero() ? CancelCause::deadline_passed
+                                                           : CancelCause::client_stalled);
         (void)self->socket_.close(error);
     });
 }
