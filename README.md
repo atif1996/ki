@@ -52,8 +52,11 @@ int serve(asio::ip::port_type port) {
 - **Threads are yours.** `Server` runs on the `io_context` you give it. A handler that blocks holds up other
   requests, so blocking work goes to an `asio::thread_pool`, as `/report` does. The strand is needed: without it,
   Asio can cancel the work from another of the pool's threads while it runs. The pool's queue has no limit.
-- **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers, 60 s idle and 30 s
+- **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers and 30 s
   without a byte moving. `ki::ServerOptions` changes them, and `ki::body_limit(bytes)` changes the body's for a route.
+- **One request per connection.** ki closes each connection after its response, so requests that a proxy sends for
+  different users can never be mixed up. `keep_alive` in `ki::ServerOptions` keeps connections open, which is faster;
+  behind a proxy, make `idle_timeout` longer than the proxy's.
 - **Plain HTTP only.** Listen on `127.0.0.1` behind a proxy that terminates TLS, such as nginx, Caddy or Envoy, which
   also limits how many connections and requests a client may make.
 - **Headers only.** `import ki;` does not offer the server yet.

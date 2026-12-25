@@ -14,8 +14,15 @@ shall report an address it cannot use, and a router with registration errors, in
 
 ### REQ-KISERVE-002 — Persistent connections
 
-ki shall serve successive and pipelined requests on one connection, answering in the order they were sent. Bytes of
-one request shall never be read as part of another.
+When persistent connections are turned on, ki shall serve successive and pipelined requests on one connection,
+answering in the order they were sent. Bytes of one request shall never be read as part of another.
+
+**Verification:** test.
+
+### REQ-KISERVE-030 — One request per connection
+
+Unless persistent connections are turned on, ki shall close each connection after its first response, and shall never
+act on anything the client sent after that request.
 
 **Verification:** test.
 

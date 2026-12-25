@@ -345,7 +345,7 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
     }
     request.limit_body(server_->options.max_body);
 
-    bool keep_alive = head.keep_alive;
+    bool keep_alive = head.keep_alive && server_->options.keep_alive;
     Sent sent = Sent::nothing;
     Response response{std::make_unique<Writer>(*this, head.method == "HEAD", head.http_1_0, keep_alive, sent)};
     context_ = request.context();
@@ -388,7 +388,7 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
 
 asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, const Headers& prepared,
                                                      const Error& error) {
-    bool keep_alive = head.keep_alive;
+    bool keep_alive = head.keep_alive && server_->options.keep_alive;
     Sent sent = Sent::nothing;
     Response response{std::make_unique<Writer>(*this, head.method == "HEAD", head.http_1_0, keep_alive, sent)};
     // Headers from middleware still apply, but not those that described the response being replaced.
@@ -429,7 +429,8 @@ asio::awaitable<void> Connection::close(Next how) {
         (void)socket_.set_option(asio::socket_base::linger{true, 0}, ignored);
     } else if (socket_.is_open() && !read_error_) {
         (void)socket_.shutdown(tcp::socket::shutdown_send, ignored);
-        if (!request_complete_ && !idle_) {
+        // Closing with input unread resets the connection, and the client can lose the response.
+        if ((!request_complete_ || !input_.empty()) && !idle_) {
             set_deadline(linger_time);
             do {
                 input_ = {};

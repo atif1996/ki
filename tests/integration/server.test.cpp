@@ -4,6 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <atomic>
+
 using namespace ki::testing;
 using ki::Request;
 using ki::Response;
@@ -359,4 +361,29 @@ TEST_CASE("the executor may stop with requests in progress", "[REQ-KISERVE-006]"
     asio::io_context other;
     REQUIRE(asio::co_spawn(other, server.shutdown(1s), asio::use_future).valid());
     other.run();
+}
+
+TEST_CASE("every response ends its connection by default", "[REQ-KISERVE-030]") {
+    REQUIRE_FALSE(ki::ServerOptions{}.keep_alive);
+    std::atomic<int> served = 0;
+    TestServer server{[&](Request&, Response& res) -> Task {
+                          ++served;
+                          co_return co_await res.text("hello");
+                      },
+                      {},
+                      2,
+                      false};
+    Client client{server.endpoint};
+    client.send(get("/first") + get("/second"));
+    const auto reply = client.read();
+    REQUIRE(reply.status == 200);
+    REQUIRE(reply.body == "hello");
+    REQUIRE(reply.headers.get("Connection") == "close");
+    REQUIRE(client.closed());
+    REQUIRE(client.unread().empty());
+    REQUIRE(served == 1);
+    // One that asks to keep it open, as HTTP/1.0 clients do, gets the same.
+    Client old{server.endpoint};
+    REQUIRE(old.request("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n").headers.get("Connection") == "close");
+    REQUIRE(old.closed());
 }

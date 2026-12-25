@@ -127,9 +127,8 @@ TEST_CASE("README: the server answers until it is told to stop") {
     std::string report;
     const bool answered = eventually([&] {
         try {
-            Client client{address};
-            hello = client.request(get("/hello/ada")).body;
-            report = client.request(get("/report")).body;
+            hello = Client{address}.request(get("/hello/ada")).body;
+            report = Client{address}.request(get("/report")).body;
             return true;
         } catch (const std::exception&) {  // not listening yet
             return false;

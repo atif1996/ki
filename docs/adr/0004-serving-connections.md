@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-25
 - Plan: Phase 5, T3.5
-- Requirements: REQ-KISERVE-001 to REQ-KISERVE-029
+- Requirements: REQ-KISERVE-001 to REQ-KISERVE-030
 
 ## Context
 
@@ -14,6 +14,9 @@ Applications also run their own Asio work, and some requests carry files of hund
 
 - **The application owns the `io_context`** and runs it on as many threads as it likes. `Server` takes an executor.
   Each connection has its own strand, so a handler needs no locks for its request.
+- **A connection carries one request, unless the application turns on `keep_alive`.** A load balancer may send several
+  users' requests over one connection to ki, where a mistake about where a request ends could give one user another's
+  response. Closing rules that out, for one more connection per request.
 - **One read of the socket at a time, independent of who waits for it.** While a handler works on a request that has
   fully arrived, the same read notices the client leaving or takes in the next request.
 - **Limits on the connection are separate from the time a handler may take,** as in Go. One timer per connection
@@ -33,6 +36,7 @@ Applications also run their own Asio work, and some requests carry files of hund
 | Option | Why not |
 |---|---|
 | One `io_context` per core, each with its own acceptor | Avoids moving connections between threads, but ki would own the threads, and macOS does not balance such acceptors. The Phase 7 benchmarks can show whether it is worth it. |
+| HTTP/1.0, which closes by itself | It ends a response of unknown length by closing, so a lost connection looks like the end. |
 | A time limit on each whole transfer | Cuts off large files on slow links. |
 | `asio::stream_file` | Needs io_uring on Linux and does not exist on macOS. |
 | A pool class in ki with a queue limit | Repeats Asio for one feature that few applications need. |

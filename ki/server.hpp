@@ -35,10 +35,15 @@ struct ServerOptions {
     // max_body is the largest request body; past it the answer is 413. ki::body_limit changes it for a route.
     std::uint64_t max_body = std::uint64_t{16} << 20U;
 
+    // keep_alive lets a connection carry further requests. Off, every response ends its connection, so nothing left
+    // over from one request can be read as another, which matters most behind a proxy that shares a connection among
+    // its users. If on behind such a proxy, make idle_timeout longer than the proxy's.
+    bool keep_alive = false;
+
     // header_timeout is how long a request's headers may take to arrive, from their first byte or, on a new
     // connection, from when it was accepted.
     std::chrono::steady_clock::duration header_timeout = std::chrono::seconds{10};
-    // idle_timeout is how long a connection may wait for its next request.
+    // idle_timeout is how long a connection may wait for its next request, with keep_alive.
     std::chrono::steady_clock::duration idle_timeout = std::chrono::seconds{60};
     // stall_timeout is how long a body may go without a byte moving, in either direction. A transfer that keeps
     // moving is never ended by it, however slow.

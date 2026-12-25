@@ -34,12 +34,13 @@ using asio::ip::tcp;
 // patience is how long a test waits for something that should happen promptly, on a slow and busy machine.
 inline constexpr std::chrono::seconds patience{20};
 
-// TestServer runs a server on a loopback port of its own.
+// TestServer runs a server on a loopback port of its own. Connections persist unless told otherwise, so that tests
+// can see what a request does to the next.
 class TestServer {
 public:
     template <typename H>
-    explicit TestServer(H&& handler, ServerOptions options = {}, int threads = 2)
-        : server{std::forward<H>(handler), with_errors(std::move(options))} {
+    explicit TestServer(H&& handler, ServerOptions options = {}, int threads = 2, bool keep_alive = true)
+        : server{std::forward<H>(handler), with_errors(std::move(options), keep_alive)} {
         const auto bound = server.listen(io.get_executor(), {asio::ip::address_v4::loopback(), 0});
         if (!bound) {
             throw std::runtime_error(bound.error().message);
@@ -79,7 +80,8 @@ public:
     tcp::endpoint endpoint{};
 
 private:
-    ServerOptions with_errors(ServerOptions options) {
+    ServerOptions with_errors(ServerOptions options, bool keep_alive) {
+        options.keep_alive = keep_alive;
         options.on_error = [this](const Error& error) {
             const std::scoped_lock lock{mutex_};
             errors_.push_back(error);
