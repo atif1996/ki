@@ -59,8 +59,14 @@ std::optional<std::chrono::sys_seconds> parse_http_date(std::string_view text) {
     }
     const auto time = std::chrono::sys_days{date} + std::chrono::hours{*hour} + std::chrono::minutes{*minute} +
                       std::chrono::seconds{*second};
-    // Comparing with the only accepted spelling checks the weekday and the punctuation.
-    return *second == 60 || http_date(time) == text ? std::optional{time} : std::nullopt;
+    // Comparing with the only accepted spelling checks the weekday and the punctuation. http_date never writes a leap
+    // second, so one is compared as the second before it.
+    const bool leap = *second == 60;
+    auto spelling = http_date(leap ? time - std::chrono::seconds{1} : time);
+    if (leap) {
+        spelling.replace(23, 2, "60");
+    }
+    return spelling == text ? std::optional{time} : std::nullopt;
 }
 
 }  // namespace ki::detail
