@@ -61,5 +61,8 @@ python tools/pr_check.py --base origin/main                             # before
   asking for review.
 - Write concisely. Requirements, ADRs, records, code comments, commit messages, issues and PR
   descriptions state the result, not how it was reached: no chat history ("as discussed",
-  "the owner asked", "we first tried"). Git history and the PR keep the story.
+  "the owner asked", "we first tried").
+- **No history in PR descriptions, PR comments, code comments or requirements.** A PR description
+  says only what changes from `main`: no intermediate decisions, dropped ideas or earlier versions of
+  the branch. Code comments and requirements describe what is true now. Git keeps the history.
 - Never merge a PR, and never close an issue without a merged PR or the owner's say-so.
