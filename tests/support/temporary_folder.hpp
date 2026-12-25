@@ -1,10 +1,9 @@
 #pragma once
 
-#include <atomic>
-#include <chrono>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <random>
 #include <string_view>
 
 namespace ki::testing {
@@ -13,9 +12,10 @@ namespace ki::testing {
 class TemporaryFolder {
 public:
     TemporaryFolder() {
-        static std::atomic<int> count = 0;
+        // Random, because tests that ctest starts together can read the same time.
+        std::random_device random;
         path = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-               std::format("ki-test-{}-{}", std::chrono::steady_clock::now().time_since_epoch().count(), ++count);
+               std::format("ki-test-{:08x}{:08x}", random(), random());
         std::filesystem::create_directories(path);
     }
     TemporaryFolder(const TemporaryFolder&) = delete;
