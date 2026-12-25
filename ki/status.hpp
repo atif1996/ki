@@ -15,6 +15,7 @@ enum class Status : std::uint16_t {
     created = 201,
     accepted = 202,
     no_content = 204,
+    partial_content = 206,
     moved_permanently = 301,
     found = 302,
     see_other = 303,
@@ -31,6 +32,7 @@ enum class Status : std::uint16_t {
     content_too_large = 413,
     uri_too_long = 414,
     unsupported_media_type = 415,
+    range_not_satisfiable = 416,
     unprocessable_content = 422,
     too_many_requests = 429,
     request_header_fields_too_large = 431,
@@ -39,6 +41,7 @@ enum class Status : std::uint16_t {
     bad_gateway = 502,
     service_unavailable = 503,
     gateway_timeout = 504,
+    http_version_not_supported = 505,
 };
 
 // reason_phrase returns the RFC 9110 reason phrase for status, or an empty view for unnamed codes.

@@ -4,6 +4,7 @@ configure_file("${PROJECT_SOURCE_DIR}/cmake/version.hpp.in" "${PROJECT_BINARY_DI
 # separate libraries; detail/ holds this library's private headers and sources.
 ki_add_library(ki
   SOURCES
+    detail/http1_parser.cpp
     detail/tree.cpp
     headers.cpp
     host_router.cpp
@@ -36,6 +37,9 @@ ki_add_library(ki
   MODULE ki.cppm
   TESTS
     context.test.cpp
+    # The parser is private, so a shared ki does not export it; its test compiles its own copy.
+    detail/http1_parser.cpp
+    detail/http1_parser.test.cpp
     detail/strings.test.cpp
     headers.test.cpp
     query.test.cpp
@@ -43,8 +47,8 @@ ki_add_library(ki
     url.test.cpp
     version.test.cpp
   PUBLIC_DEPS asio::asio
-  PRIVATE_DEPS re2::re2
-  TEST_DEPS ki::test)
+  PRIVATE_DEPS llhttp::llhttp re2::re2
+  TEST_DEPS ki::test llhttp::llhttp)
 
 target_sources(ki PUBLIC
   FILE_SET generated_headers TYPE HEADERS FILES "${PROJECT_BINARY_DIR}/ki/version.hpp")

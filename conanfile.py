@@ -23,7 +23,7 @@ class KiConan(ConanFile):
     # One entry per ki_add_library call: the ki libraries it links, then its external requirements.
     # "ki" is the main library; applications link ki::ki, and their tests add ki::test.
     _libraries = {
-        "ki": ((), ("asio::asio", "re2::re2")),
+        "ki": ((), ("asio::asio", "llhttp::llhttp", "re2::re2")),
         "log": ((), ()),
         "test": (("ki",), ()),
     }
@@ -45,12 +45,11 @@ class KiConan(ConanFile):
 
     def requirements(self):
         self.requires("asio/1.38.2", transitive_headers=True)
+        self.requires("llhttp/9.3.0")
         self.requires("re2/20251105")
 
     def build_requirements(self):
         self.test_requires("catch2/3.16.1")
-        # No library uses llhttp until the server arrives; a test keeps the toolchain proven.
-        self.test_requires("llhttp/9.3.0")
 
     def validate(self):
         check_min_cppstd(self, 23)

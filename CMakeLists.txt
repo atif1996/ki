@@ -29,21 +29,13 @@ endif()
 
 find_package(asio CONFIG REQUIRED)
 find_package(re2 CONFIG REQUIRED)
+find_package(llhttp CONFIG REQUIRED)
+include(cmake/ki-llhttp.cmake)
 ki_detect_modules(KI_MODULES_ENABLED)
 
 if(KI_BUILD_TESTS)
   enable_testing()
   find_package(Catch2 3 CONFIG REQUIRED)
-  # No library uses llhttp until the server arrives; a test keeps the toolchain proven.
-  find_package(llhttp CONFIG REQUIRED)
-  # vcpkg's llhttp exports llhttp::llhttp_shared or llhttp::llhttp_static; Conan's exports llhttp::llhttp.
-  if(NOT TARGET llhttp::llhttp)
-    if(TARGET llhttp::llhttp_shared)
-      add_library(llhttp::llhttp ALIAS llhttp::llhttp_shared)
-    else()
-      add_library(llhttp::llhttp ALIAS llhttp::llhttp_static)
-    endif()
-  endif()
   include(Catch)
 endif()
 
@@ -59,7 +51,7 @@ configure_package_config_file(cmake/ki-config.cmake.in "${PROJECT_BINARY_DIR}/ki
 write_basic_package_version_file("${PROJECT_BINARY_DIR}/ki-config-version.cmake"
   COMPATIBILITY SameMinorVersion)
 install(FILES "${PROJECT_BINARY_DIR}/ki-config.cmake" "${PROJECT_BINARY_DIR}/ki-config-version.cmake"
-  DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/ki")
+  cmake/ki-llhttp.cmake DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/ki")
 install(FILES LICENSE LICENSE-THIRD-PARTY.md DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 if(KI_MODULES_ENABLED)
   install(EXPORT ki-module-targets NAMESPACE ki:: DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/ki"
