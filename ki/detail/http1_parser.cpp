@@ -115,16 +115,16 @@ int Http1Parser::on_field_end() {
 }
 
 int Http1Parser::on_head_end() {
-    if (parser_.http_major != 1) {
+    // A client of HTTP/1.0 could take a response that was cut short for a complete one.
+    if (parser_.http_major != 1 || parser_.http_minor != 1) {
         return fail(Status::http_version_not_supported);
     }
-    head_.http_1_0 = parser_.http_minor == 0;
     head_.method = llhttp_method_name(static_cast<llhttp_method_t>(parser_.method));
 
     const auto lengths = head_.headers.get_all("Content-Length");
     const auto codings = head_.headers.get_all("Transfer-Encoding");
     if (!codings.empty()) {
-        if (!lengths.empty() || head_.http_1_0 || codings.size() > 1) {
+        if (!lengths.empty() || codings.size() > 1) {
             return fail(Status::bad_request);
         }
         if (!is_chunked(codings.front())) {
@@ -132,7 +132,7 @@ int Http1Parser::on_head_end() {
         }
     }
     const auto hosts = head_.headers.get_all("Host");
-    if (hosts.size() > 1 || (hosts.empty() && !head_.http_1_0) || (!hosts.empty() && !valid_host(hosts.front()))) {
+    if (hosts.size() != 1 || !valid_host(hosts.front())) {
         return fail(Status::bad_request);
     }
 
@@ -166,6 +166,9 @@ Http1Parser::Parsed Http1Parser::parse(std::string_view input, std::string& body
     }
     if (error != HPE_OK) {
         failed_ = true;
+        if (error == HPE_PAUSED_H2_UPGRADE) {
+            error_status_ = Status::http_version_not_supported;
+        }
         return {.event = Event::failed, .used = used};
     }
     return {.event = Event::need_input, .used = used};

@@ -7,6 +7,10 @@ ki has a chi-compatible router, an HTTP/1.1 server with time and size limits, fi
 logging. Of the middleware, only time and body limits exist yet. See [docs/PLAN.md](docs/PLAN.md) for the design, the phases and the tests that
 define when each phase is done.
 
+**ki supports only HTTP/1.1, without TLS, and expects a load balancer in front of it to handle TLS,** such as an AWS
+Application Load Balancer, nginx, Caddy or Envoy. The load balancer can also offer HTTP/2 to clients, and limits how
+many connections and requests a client may make. Do not expose ki to the internet directly.
+
 ## Serving
 
 This program serves the files in `web`, a page, and a report that takes a while to make, until it is told to stop:
@@ -57,14 +61,19 @@ int serve(asio::ip::port_type port) {
 - **One request per connection.** ki closes each connection after its response, so requests that a proxy sends for
   different users can never be mixed up. `keep_alive` in `ki::ServerOptions` keeps connections open, which is faster;
   behind a proxy, make `idle_timeout` longer than the proxy's.
-- **Plain HTTP only.** Listen on `127.0.0.1` behind a proxy that terminates TLS, such as nginx, Caddy or Envoy, which
-  also limits how many connections and requests a client may make.
+- **HTTP/1.1 only.** HTTP/1.0 and HTTP/2 are refused. An HTTP/1.0 client could take a response that was cut short for a
+  complete one. The load balancer must therefore speak HTTP/1.1 to ki; for nginx,
+  set `proxy_http_version 1.1`.
+- **Reachable only through the load balancer.** Traffic to ki is not encrypted. Listen on `127.0.0.1` when the proxy is
+  on the same machine, and otherwise on a private network that lets only the load balancer in.
 - **Headers only.** `import ki;` does not offer the server yet.
 
 ### Time limits and cancellation
 
 `req.context()` works as Go's `context.Context`. Work is cancelled when the client leaves or stalls, a time limit
-passes or the server stops: what the handler awaits then fails with `asio::error::operation_aborted`.
+passes or the server stops: what the handler awaits then fails with an error equal to
+`std::errc::operation_canceled`. Do not compare with `asio::error::operation_aborted`: ki's own operations fail with a
+different copy of it when ki is a Windows DLL.
 
 | Go | ki |
 |---|---|

@@ -113,8 +113,8 @@ private:
 // that it can say how long a short response is and an error can still replace it.
 class Connection::Writer final : public ResponseTransport {
 public:
-    Writer(Connection& connection, bool is_head, bool http_1_0, bool& keep_alive, Sent& sent)
-        : c_{connection}, is_head_{is_head}, http_1_0_{http_1_0}, keep_alive_{keep_alive}, sent_{sent} {}
+    Writer(Connection& connection, bool is_head, bool& keep_alive, bool& sent)
+        : c_{connection}, is_head_{is_head}, keep_alive_{keep_alive}, sent_{sent} {}
 
     asio::awaitable<Result> write_head(Status status, const Headers& headers) override {
         const auto code = static_cast<unsigned>(status);
@@ -152,7 +152,7 @@ public:
         if (is_head_ || data.empty()) {
             co_return Result{};
         }
-        if (sent_ == Sent::nothing && pending_.size() + data.size() <= whole_response) {
+        if (!sent_ && pending_.size() + data.size() <= whole_response) {
             const auto before = pending_.size();
             pending_.resize(before + data.size());
             std::ranges::copy(data, std::as_writable_bytes(std::span{pending_}).subspan(before).begin());
@@ -162,7 +162,7 @@ public:
     }
 
     asio::awaitable<Result> flush() override {
-        co_return sent_ != Sent::nothing&& pending_.empty() ? Result{} : co_await send({}, false);
+        co_return sent_&& pending_.empty() ? Result{} : co_await send({}, false);
     }
 
     asio::awaitable<Result> finish() override {
@@ -184,7 +184,7 @@ private:
 
     asio::awaitable<Result> send(std::span<const std::byte> data, bool last) {
         std::string head;
-        if (sent_ == Sent::nothing) {
+        if (!sent_) {
             head = commit(last);
         }
         const auto size = pending_.size() + data.size();
@@ -224,9 +224,6 @@ private:
         } else if (!declared_ && !bodiless_) {
             if (last && (!is_head_ || written_ > 0)) {
                 (void)headers_.set("Content-Length", std::to_string(written_));
-            } else if (http_1_0_) {
-                keep_alive_ = false;
-                sent_ = Sent::until_close;
             } else if (!is_head_) {
                 chunked_ = true;
             }
@@ -247,21 +244,16 @@ private:
         }
         if (!keep_alive_) {
             head += "Connection: close\r\n";
-        } else if (http_1_0_) {
-            head += "Connection: keep-alive\r\n";
         }
         head += "\r\n";
-        if (sent_ == Sent::nothing) {
-            sent_ = Sent::framed;
-        }
+        sent_ = true;
         return head;
     }
 
     Connection& c_;
     bool is_head_;
-    bool http_1_0_;
     bool& keep_alive_;
-    Sent& sent_;
+    bool& sent_;  // whether the head is on its way
     Status status_ = Status::ok;
     Headers headers_{};
     std::string pending_{};
@@ -294,7 +286,7 @@ asio::awaitable<void> Connection::run(std::shared_ptr<Connection> self) {
     while (next == Next::request) {
         next = co_await self->read_head() ? co_await self->serve_request() : Next::close;
     }
-    co_await self->close(next);
+    co_await self->close();
     self->clear_deadline();
     self->watchdog_.cancel();
 }
@@ -340,7 +332,7 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
     // Taking in what came with the head tells whether the request is complete, and so whether the client leaving can
     // be seen while the handler works. A malformed body is the handler's to find, if it reads that far.
     (void)parse_body();
-    expects_continue_ = head.has_body && !head.http_1_0 && has_token(head.headers, "Expect", "100-continue");
+    expects_continue_ = head.has_body && has_token(head.headers, "Expect", "100-continue");
 
     Request request{head.method, head.target, head.headers, std::make_unique<Body>(*this)};
     if (request.target_error()) {
@@ -350,8 +342,8 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
     request.limit_body(server_->options.max_body);
 
     bool keep_alive = head.keep_alive && server_->options.keep_alive;
-    Sent sent = Sent::nothing;
-    Response response{std::make_unique<Writer>(*this, head.method == "HEAD", head.http_1_0, keep_alive, sent)};
+    bool sent = false;
+    Response response{std::make_unique<Writer>(*this, head.method == "HEAD", keep_alive, sent)};
     context_ = request.context();
     auto ended = co_await run_cancellable(server_->handler, request, response, cancel_);
     context_.reset();
@@ -372,7 +364,7 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
     }
     if (!ended.result) {
         // What a client did to its own request is not news, unless it cut a response short.
-        const bool by_client = client_left_ || (timed_out_ && sent == Sent::nothing);
+        const bool by_client = client_left_ || (timed_out_ && !sent);
         if (ended.result.error().cause && !by_client) {
             server_->report(ended.result.error());
         }
@@ -381,8 +373,8 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
         co_return Next::close;
     }
     if (!ended.result) {
-        if (sent != Sent::nothing) {
-            co_return sent == Sent::until_close ? Next::abort : Next::close;
+        if (sent) {
+            co_return Next::close;
         }
         co_return co_await answer(head, response.headers(), ended.result.error(), keep_alive);
     }
@@ -391,8 +383,8 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
 
 asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, const Headers& prepared,
                                                      const Error& error, bool keep_alive) {
-    Sent sent = Sent::nothing;
-    Response response{std::make_unique<Writer>(*this, head.method == "HEAD", head.http_1_0, keep_alive, sent)};
+    bool sent = false;
+    Response response{std::make_unique<Writer>(*this, head.method == "HEAD", keep_alive, sent)};
     // Headers from middleware still apply, but not those that described the response being replaced.
     for (const auto& [name, value] : prepared) {
         (void)response.add_header(name, value);
@@ -423,13 +415,9 @@ asio::awaitable<void> Connection::refuse(Status status) {
     (void)co_await write_all(parts);
 }
 
-asio::awaitable<void> Connection::close(Next how) {
+asio::awaitable<void> Connection::close() {
     std::error_code ignored;
-    if (how == Next::abort) {
-        // The end of the connection would pass for the end of the response, which a reset does not. Used only then:
-        // on macOS the reset can be lost when much is still in flight, leaving the client waiting.
-        (void)socket_.set_option(asio::socket_base::linger{true, 0}, ignored);
-    } else if (socket_.is_open() && !read_error_) {
+    if (socket_.is_open() && !read_error_) {
         (void)socket_.shutdown(tcp::socket::shutdown_send, ignored);
         // Closing with input unread resets the connection, and the client can lose the response.
         if ((!request_complete_ || !input_.empty()) && !idle_) {
@@ -495,14 +483,18 @@ std::optional<std::chrono::steady_clock::duration> Connection::time_left() const
     return deadline ? std::optional{*deadline - std::chrono::steady_clock::now()} : std::nullopt;
 }
 
+bool Connection::out_of_time() const {
+    const auto left = time_left();
+    return left && *left <= std::chrono::steady_clock::duration::zero();
+}
+
 asio::awaitable<bool> Connection::must_stop() {
     if (!client_left_) {
         co_return co_await is_cancelled();
     }
     // A client that closed only its sending side, which looks the same as leaving, still gets its response in the
     // time allowed.
-    const auto left = time_left();
-    co_return left && *left <= left->zero();
+    co_return out_of_time();
 }
 
 asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> parts) {
@@ -552,9 +544,7 @@ void Connection::wait_until(std::chrono::steady_clock::time_point time) {
             return;
         }
         self->timed_out_ = true;
-        const auto left = self->time_left();
-        self->cancel_request(left && *left <= left->zero() ? CancelCause::deadline_passed
-                                                           : CancelCause::client_stalled);
+        self->cancel_request(self->out_of_time() ? CancelCause::deadline_passed : CancelCause::client_stalled);
         (void)self->socket_.close(error);
     });
 }

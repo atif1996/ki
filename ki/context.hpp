@@ -69,8 +69,8 @@ enum class CancelCause : std::uint8_t {
 // Context is a request's typed values, deadline and cancellation, as Go's context.Context. Reading a value with a
 // key of a different type than it was stored with reports it as absent; the value is never reinterpreted.
 //
-// Cancellation reaches whatever the handler is awaiting by itself, as asio::error::operation_aborted. Work that
-// does not await, such as a loop on another thread, checks a copy of stop_token(). Apart from that token, a
+// Cancellation reaches whatever the handler is awaiting by itself, as an error equal to std::errc::operation_canceled.
+// Work that does not await, such as a loop on another thread, checks a copy of stop_token(). Apart from that token, a
 // Context is used only from its request's coroutine.
 class Context {
 private:

@@ -2,7 +2,7 @@
 
 - Date: 2026-12-25
 - Plan: Phase 5, T3.5
-- Requirements: REQ-KISERVE-001 to REQ-KISERVE-031
+- Requirements: REQ-KISERVE-001 to REQ-KISERVE-032
 
 ## Context
 
@@ -35,7 +35,7 @@ Applications also run their own Asio work, and some requests carry files of hund
 | Option | Why not |
 |---|---|
 | One `io_context` per core, each with its own acceptor | Avoids moving connections between threads, but ki would own the threads, and macOS does not balance such acceptors. The Phase 7 benchmarks can show whether it is worth it. |
-| HTTP/1.0, which closes by itself | It ends a response of unknown length by closing, so a lost connection looks like the end. |
+| HTTP/1.0, which closes by itself; ki answers it with 505 | It ends a response of unknown length by closing, so a lost connection looks like the end. |
 | A time limit on each whole transfer | Cuts off large files on slow links. |
 | `asio::stream_file` | Needs io_uring on Linux and does not exist on macOS. |
 | A pool class in ki with a queue limit | Repeats Asio for one feature that few applications need. |

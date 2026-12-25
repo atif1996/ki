@@ -76,10 +76,7 @@ public:
 private:
     class Body;
     class Writer;
-    enum class Next : std::uint8_t { request, close, abort };
-    // Sent is how much of a response is on its way: nothing yet, or a head after which the body's end is marked, or
-    // one after which only the connection closing ends it.
-    enum class Sent : std::uint8_t { nothing, framed, until_close };
+    enum class Next : std::uint8_t { request, close };
 
     // read_head waits for the next request's head, and is false when the connection should end instead.
     asio::awaitable<bool> read_head();
@@ -87,7 +84,7 @@ private:
     // answer replies with error in place of what the handler had prepared.
     asio::awaitable<Next> answer(const RequestHead& head, const Headers& prepared, const Error& error, bool keep_alive);
     asio::awaitable<void> refuse(Status status);
-    asio::awaitable<void> close(Next how);
+    asio::awaitable<void> close();
 
     // start_read begins a read unless one is outstanding or there is unparsed input.
     void start_read();
@@ -95,8 +92,10 @@ private:
     asio::awaitable<Result> more_input();
     // parse_body parses what has arrived of the current request's body.
     Result parse_body();
-    // time_left is what the current handler's time limit leaves, if it has one.
+    // time_left is what the current handler's time limit leaves, if it has one, and out_of_time whether that is
+    // nothing.
     [[nodiscard]] std::optional<std::chrono::steady_clock::duration> time_left() const;
+    [[nodiscard]] bool out_of_time() const;
     // must_stop is whether the current handler's writes should fail.
     asio::awaitable<bool> must_stop();
     asio::awaitable<Result> write_all(std::span<asio::const_buffer> parts);

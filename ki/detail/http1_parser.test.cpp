@@ -59,9 +59,19 @@ TEST_CASE("a request that is not finished is waited for", "[REQ-KISERVE-002]") {
     }
 }
 
-TEST_CASE("HTTP/1.0 closes unless it asks to keep the connection", "[REQ-KISERVE-002]") {
-    REQUIRE_FALSE(read_all("GET / HTTP/1.0\r\n\r\n").messages.at(0).keep_alive);
-    REQUIRE(read_all("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n").messages.at(0).keep_alive);
+TEST_CASE("only HTTP/1.1 is served", "[REQ-KISERVE-032]") {
+    const auto* const version = GENERATE("1.0", "2.0");
+    const auto line = "POST / HTTP/" + std::string{version};
+    CAPTURE(line);
+    for (const auto* const headers :
+         {"", "Host: x\r\n", "Connection: keep-alive\r\n", "Host: x\r\nTransfer-Encoding: chunked\r\n"}) {
+        CAPTURE(headers);
+        REQUIRE(refused(request(headers, "", line)) == Status::http_version_not_supported);
+    }
+}
+
+TEST_CASE("a client that starts with HTTP/2 is answered 505", "[REQ-KISERVE-032]") {
+    REQUIRE(refused("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n") == Status::http_version_not_supported);
 }
 
 TEST_CASE("a request with an ambiguous length is refused", "[REQ-KISERVE-008]") {
@@ -86,8 +96,7 @@ TEST_CASE("a transfer coding ki cannot decode is answered 501", "[REQ-KISERVE-00
             Status::not_implemented);
 }
 
-TEST_CASE("chunked bodies are refused for HTTP/1.0 and when malformed", "[REQ-KISERVE-008]") {
-    REQUIRE(refused(request("Transfer-Encoding: chunked\r\n", "0\r\n\r\n", "POST / HTTP/1.0")) == Status::bad_request);
+TEST_CASE("malformed chunks are refused", "[REQ-KISERVE-008]") {
     const auto* const body = GENERATE("x\r\n", "-1\r\nh\r\n", "0x5\r\nhello\r\n", "5\r\nhelloX\r\n", "5 \r\nhello\r\n",
                                       "5\nhello\r\n", "5\r\nhello\n0\r\n\r\n", "ffffffffffffffffff\r\n", "\r\n");
     CAPTURE(body);
@@ -152,6 +161,5 @@ TEST_CASE("a target over the limit is answered 414", "[REQ-KISERVE-011]") {
 TEST_CASE("bytes that are not HTTP/1 are refused", "[REQ-KISERVE-013]") {
     REQUIRE(refused("\x16\x03\x01\x02") == Status::bad_request);
     REQUIRE(refused("hello\r\n\r\n") == Status::bad_request);
-    REQUIRE(refused("GET / HTTP/2.0\r\nHost: x\r\n\r\n") == Status::http_version_not_supported);
     REQUIRE(refused("GET / HTTP/9.9\r\nHost: x\r\n\r\n") == Status::bad_request);
 }

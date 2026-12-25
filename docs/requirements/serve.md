@@ -35,9 +35,9 @@ whole body in memory.
 
 ### REQ-KISERVE-004 — Response bodies
 
-A response shall state its length, or be chunked, so that a client can tell a complete response from one cut short;
-to an HTTP/1.0 client, ki may instead end the response by closing the connection. A response to HEAD, or with status
-204 or 304, shall have no body. A response that does not match the length its handler declared shall be cut short.
+A response shall state its length, or be chunked, so that a client can tell a complete response from one cut short.
+A response to HEAD, or with status 204 or 304, shall have no body. A response that does not match the length its
+handler declared shall be cut short.
 
 **Verification:** test.
 
@@ -55,8 +55,6 @@ without the exception's text. A failure after part of the response was sent shal
 like a complete response. An application callback that fails while it is told of a failure shall not affect serving.
 
 **Verification:** test.
-**Notes:** An HTTP/1.0 client is told by a connection reset, which macOS can fail to deliver while much is in flight;
-the client then waits until its own time limit.
 
 ### REQ-KISERVE-007 — Several threads
 
@@ -79,7 +77,7 @@ request from the connection.
 
 ### REQ-KISERVE-009 — Host
 
-ki shall refuse, with 400, an HTTP/1.1 request with a missing, repeated or invalid `Host`.
+ki shall refuse, with 400, a request with a missing, repeated or invalid `Host`.
 
 **Verification:** test.
 
@@ -116,6 +114,13 @@ and date parsers that CI runs on every pull request.
 ki shall refuse, with 400, a request whose method it does not know.
 
 **Verification:** test.
+
+### REQ-KISERVE-032 — HTTP version
+
+ki shall refuse, with 505, a request of an HTTP version other than 1.1.
+
+**Verification:** test.
+**Notes:** An HTTP/1.0 client cannot always tell a complete response from one cut short.
 
 ## Time limits
 

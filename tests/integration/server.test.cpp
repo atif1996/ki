@@ -100,16 +100,6 @@ TEST_CASE("the connection closes when the client asks", "[REQ-KISERVE-002]") {
     const auto reply = client.request(get("/hello", "Connection: close\r\n") + get("/hello"));
     REQUIRE(reply.header("Connection") == "close");
     REQUIRE(client.closed());
-
-    Client old{server.endpoint};
-    REQUIRE(old.request("GET /hello HTTP/1.0\r\n\r\n").body == "hello");
-    REQUIRE(old.closed());
-    Client kept{server.endpoint};
-    for (int n = 0; n < 3; ++n) {
-        const auto again = kept.request("GET /hello HTTP/1.0\r\nConnection: keep-alive\r\n\r\n");
-        REQUIRE(again.body == "hello");
-        REQUIRE(again.header("Connection") == "keep-alive");
-    }
 }
 
 TEST_CASE("a body arrives by length or in chunks, in any pieces", "[REQ-KISERVE-003]") {
@@ -179,11 +169,6 @@ TEST_CASE("a long response of unknown length is chunked", "[REQ-KISERVE-004]") {
         REQUIRE(reply.body.size() == 100'000);
         REQUIRE(reply.body.substr(99'000) == std::string(1000, static_cast<char>('a' + 99 % 26)));
     }
-    Client old{server.endpoint};
-    const auto reply = old.request("GET / HTTP/1.0\r\n\r\n");
-    REQUIRE_FALSE(reply.headers.contains("Transfer-Encoding"));
-    REQUIRE(reply.body.size() == 100'000);
-    REQUIRE(reply.ended);
 }
 
 TEST_CASE("flush sends what was written so far", "[REQ-KISERVE-004]") {
@@ -335,14 +320,18 @@ TEST_CASE("an error callback that throws does not affect serving", "[REQ-KISERVE
     REQUIRE(server.errors().size() == 1);
 }
 
-TEST_CASE("a cut response never looks complete to an HTTP/1.0 client", "[REQ-KISERVE-006]") {
-    TestServer server{[](Request&, Response& res) -> Task {
-        (void)co_await res.write(std::string(10'000, 'a'));
-        co_return std::unexpected(ki::Error{.cause = std::make_error_code(std::errc::io_error)});
+TEST_CASE("an HTTP/1.0 request is answered 505 and not served", "[REQ-KISERVE-032]") {
+    std::atomic<int> served = 0;
+    TestServer server{[&](Request&, Response& res) -> Task {
+        ++served;
+        co_return co_await res.text("hello");
     }};
     Client client{server.endpoint};
-    client.send("GET / HTTP/1.0\r\n\r\n");
-    REQUIRE_FALSE(client.read().ended);
+    const auto reply = client.request("GET / HTTP/1.0\r\nHost: test\r\nConnection: keep-alive\r\n\r\n");
+    REQUIRE(reply.status == 505);
+    REQUIRE(reply.ended);
+    REQUIRE(client.closed());
+    REQUIRE(served == 0);
 }
 
 TEST_CASE("a client that closes its sending side still gets its response", "[REQ-KISERVE-004]") {
@@ -403,8 +392,8 @@ TEST_CASE("every response ends its connection by default", "[REQ-KISERVE-030]") 
     REQUIRE(client.closed());
     REQUIRE(client.unread().empty());
     REQUIRE(served == 1);
-    // One that asks to keep it open, as HTTP/1.0 clients do, gets the same.
-    Client old{server.endpoint};
-    REQUIRE(old.request("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n").headers.get("Connection") == "close");
-    REQUIRE(old.closed());
+    // One that asks to keep it open gets the same.
+    Client asking{server.endpoint};
+    REQUIRE(asking.request(get("/", "Connection: keep-alive\r\n")).headers.get("Connection") == "close");
+    REQUIRE(asking.closed());
 }

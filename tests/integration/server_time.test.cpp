@@ -32,7 +32,7 @@ void require_within(Clock::duration least, F&& f) {
     const auto begin = Clock::now();
     f();
     const auto took = Clock::now() - begin;
-    REQUIRE(took >= least - 5ms);
+    REQUIRE(took >= least / 2);  // the server may have started its clock well before this thread ran
     REQUIRE(took < least + slack);
 }
 
@@ -354,10 +354,14 @@ TEST_CASE("a time limit ends a single long write", "[REQ-KISERVE-023]") {
 TEST_CASE("a time limit ends a response to a client that stopped receiving", "[REQ-KISERVE-022][REQ-KISERVE-023]") {
     std::atomic<bool> ended = false;
     std::optional<CancelCause> cause;
+    std::error_code error;
     TestServer server{[&](Request& req, Response& res) -> Task {
                           const std::string part(1 << 20, 'a');
-                          while (co_await res.write(part)) {
+                          auto written = co_await res.write(part);
+                          while (written) {
+                              written = co_await res.write(part);
                           }
+                          error = written.error().cause;
                           cause = req.context().cause();
                           ended = true;
                           co_return Result{};
@@ -372,6 +376,7 @@ TEST_CASE("a time limit ends a response to a client that stopped receiving", "[R
         }
         require_within(150ms, [&] { REQUIRE(eventually([&] { return ended.load(); }, 5s)); });
         REQUIRE(cause == (half_closed ? CancelCause::client_left : CancelCause::deadline_passed));
+        REQUIRE(error == std::errc::operation_canceled);
     }
 }
 

@@ -25,13 +25,12 @@ struct RequestHead {
     std::string method{};
     std::string target{};
     Headers headers{};
-    bool http_1_0 = false;
     bool keep_alive = false;
     // has_body is whether body bytes follow, by length or chunked.
     bool has_body = false;
 };
 
-// Http1Parser reads one HTTP/1.x request at a time from bytes given in pieces of any size. It is the only code
+// Http1Parser reads one HTTP/1.1 request at a time from bytes given in pieces of any size. It is the only code
 // that uses llhttp, which runs in its strict mode. A request whose length is ambiguous fails, so that ki and a
 // proxy in front of it never disagree on where a request ends.
 class Http1Parser {

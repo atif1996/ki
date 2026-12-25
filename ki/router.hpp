@@ -143,7 +143,7 @@ public:
     KI_EXPORT void fallback(const Router& router);
     [[nodiscard]] KI_EXPORT std::vector<Error> errors() const;
 
-    // freeze stops further registration here and in the Routers given to it; the server calls it before serving.
+    // freeze stops further registration here and in the routers it uses; the server calls it before serving.
     KI_EXPORT void freeze();
 
     KI_EXPORT asio::awaitable<Result> operator()(Request& request, Response& response) const;
