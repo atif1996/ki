@@ -7,9 +7,14 @@ function(ki_target_warnings target)
   else()
     target_compile_options(${target} PRIVATE
       -Wall -Wextra -Wpedantic -Wconversion -Wshadow
-      # False alarms in GCC 15 about coroutine frames, once it inlines Asio's.
-      $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>
-      $<$<CXX_COMPILER_ID:GNU>:-Wno-mismatched-new-delete>
       $<$<BOOL:${KI_WARNINGS_AS_ERRORS}>:-Werror>)
   endif()
+endfunction()
+
+# ki_coroutine_sources turns off two warnings for sources of the calling directory in which GCC 15 raises them falsely,
+# about coroutine frames, once it inlines Asio's.
+function(ki_coroutine_sources)
+  set_property(SOURCE ${ARGN} APPEND PROPERTY COMPILE_OPTIONS
+    $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>
+    $<$<CXX_COMPILER_ID:GNU>:-Wno-mismatched-new-delete>)
 endfunction()

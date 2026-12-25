@@ -55,6 +55,7 @@ ki_add_library(ki
     detail/http1_parser.test.cpp
     detail/http_date.cpp
     detail/http_date.test.cpp
+    detail/run_on.test.cpp
     detail/strings.test.cpp
     files.test.cpp
     headers.test.cpp
@@ -66,6 +67,14 @@ ki_add_library(ki
   PUBLIC_DEPS asio::asio
   PRIVATE_DEPS llhttp::llhttp re2::re2
   TEST_DEPS ki::test llhttp::llhttp)
+
+ki_coroutine_sources(
+  detail/connection.cpp
+  detail/run_on.test.cpp
+  files.cpp
+  request.cpp
+  server.cpp
+  timeout.cpp)
 
 target_sources(ki PUBLIC
   FILE_SET generated_headers TYPE HEADERS FILES "${PROJECT_BINARY_DIR}/ki/version.hpp")

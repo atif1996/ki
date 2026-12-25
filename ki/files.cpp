@@ -2,17 +2,13 @@
 
 #include <ki/detail/byte_range.hpp>
 #include <ki/detail/http_date.hpp>
+#include <ki/detail/run_on.hpp>
 #include <ki/detail/strings.hpp>
 #include <ki/detail/tree.hpp>
 #include <ki/redirect.hpp>
 #include <ki/request.hpp>
 #include <ki/response.hpp>
 #include <ki/url.hpp>
-
-#include <asio/as_tuple.hpp>
-#include <asio/co_spawn.hpp>
-#include <asio/strand.hpp>
-#include <asio/use_awaitable.hpp>
 
 #include <algorithm>
 #include <array>
@@ -123,19 +119,6 @@ bool read_part(OpenFile& file, std::size_t size, bool last) {
            (!last || version_of(file.path) == file.version);
 }
 
-// on runs a blocking function on executor and waits for it. The strand keeps a cancellation, which Asio delivers
-// through the same executor, from running at the same time on another of its threads.
-template <typename F, typename T = std::invoke_result_t<F>>
-asio::awaitable<std::expected<T, Error>> on(asio::any_io_executor executor, F function) {
-    auto [exception, value] = co_await asio::co_spawn(
-        asio::make_strand(executor), [function = std::move(function)]() -> asio::awaitable<T> { co_return function(); },
-        asio::as_tuple(asio::use_awaitable));
-    if (exception) {
-        co_return std::unexpected(Error{.message = {}, .cause = std::make_error_code(std::errc::operation_canceled)});
-    }
-    co_return std::move(value);
-}
-
 // matches_etag is whether an If-None-Match value names etag, comparing weakly as RFC 9110 has it.
 bool matches_etag(std::string_view list, std::string_view etag) {
     if (list == "*") {
@@ -223,11 +206,8 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
         const auto size = static_cast<std::size_t>(std::min<std::uint64_t>(left, part_size));
         left -= size;
         const auto read =
-            co_await on(executor, [file, size, last = left == 0] { return read_part(*file, size, last); });
+            co_await detail::run_on(executor, [file, size, last = left == 0] { return read_part(*file, size, last); });
         if (!read) {
-            co_return std::unexpected(read.error());
-        }
-        if (!*read) {
             co_return std::unexpected(Error{.message = "a file changed or could not be read while it was sent",
                                             .cause = std::make_error_code(std::errc::io_error)});
         }
@@ -300,16 +280,13 @@ Found find(const fs::path& folder, const fs::path& relative, bool names_folder) 
 
 asio::awaitable<Result> send_file(Request& req, Response& res, std::filesystem::path path,
                                   asio::any_io_executor executor, FileOptions options) {
-    auto file = co_await on(executor, [&path] { return open(path); });
+    auto file = co_await detail::run_on(executor, [&path] { return open(path); });
     if (!file) {
-        co_return std::unexpected(std::move(file.error()));
-    }
-    if (!*file) {
         co_return std::unexpected(not_found());
     }
     const auto type = options.content_type.empty() ? type_of(path).value_or("application/octet-stream")
                                                    : std::string_view{options.content_type};
-    co_return co_await send(req, res, std::move(*file), std::move(executor), options, type);
+    co_return co_await send(req, res, std::move(file), std::move(executor), options, type);
 }
 
 Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor, FileOptions options) {
@@ -336,11 +313,8 @@ Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor
         if (!relative) {
             co_return std::unexpected(not_found());
         }
-        auto found = co_await on(executor, [&] { return find(folder, *relative, names_folder); });
-        if (!found) {
-            co_return std::unexpected(std::move(found.error()));
-        }
-        if (found->is_folder) {
+        auto found = co_await detail::run_on(executor, [&] { return find(folder, *relative, names_folder); });
+        if (found.is_folder) {
             const auto path = req.raw_path();
             const auto name = detail::sub(path, path.rfind('/') + 1);
             // "./" keeps a name with a colon from passing for a scheme.
@@ -350,11 +324,11 @@ Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor
             }
             co_return co_await redirect(req, res, location, Status::temporary_redirect);
         }
-        if (!found->file) {
+        if (!found.file) {
             co_return std::unexpected(not_found());
         }
-        const auto type = type_of(found->file->path).value_or(options.content_type);
-        co_return co_await send(req, res, std::move(found->file), executor, options, type);
+        const auto type = type_of(found.file->path).value_or(options.content_type);
+        co_return co_await send(req, res, std::move(found.file), executor, options, type);
     };
 }
 
