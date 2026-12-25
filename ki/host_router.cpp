@@ -3,8 +3,8 @@
 #include <ki/detail/strings.hpp>
 
 #include <algorithm>
-#include <iterator>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,9 +17,14 @@ struct HostRouter::State {
     std::map<std::string, Handler, std::less<>> wildcards{};
     Handler fallback{};
     std::vector<Error> errors{};
-    // routers are those among the handlers, to freeze with this one.
+    // routers and fallback_router are the handlers that are routers, to freeze with this one and report errors of.
     std::vector<Router> routers{};
+    std::optional<Router> fallback_router{};
     bool frozen = false;
+
+    // add and set_fallback are false when they refuse the handler.
+    bool add(std::string_view host, Handler handler);
+    bool set_fallback(Handler handler);
 };
 
 namespace {
@@ -61,13 +66,14 @@ asio::awaitable<Result> not_found(Request&, Response& res) {
 
 HostRouter::HostRouter() : state_{std::make_shared<State>()} {}
 
-void HostRouter::route(std::string_view host, Handler handler) {
+bool HostRouter::State::add(std::string_view host, Handler handler) {
     const auto name = lower(host);
     const auto fail = [&](std::string reason) {
-        state_->errors.push_back(Error{.status = Status::internal_server_error,
-                                       .message = "host '" + std::string{host} + "': " + std::move(reason)});
+        errors.push_back(Error{.status = Status::internal_server_error,
+                               .message = "host '" + std::string{host} + "': " + std::move(reason)});
+        return false;
     };
-    if (state_->frozen) {
+    if (frozen) {
         return fail("routes cannot be added after the router is frozen");
     }
     if (!handler) {
@@ -78,40 +84,56 @@ void HostRouter::route(std::string_view host, Handler handler) {
     if (!valid_host_name(wildcard ? detail::sub(bare, 1) : bare)) {
         return fail("not a host name without a port");
     }
-    auto& table = wildcard ? state_->wildcards : state_->exact;
+    auto& table = wildcard ? wildcards : exact;
     if (!table.emplace(std::string{bare}, std::move(handler)).second) {
         return fail("already routed");
     }
+    return true;
 }
 
-void HostRouter::fallback(Handler handler) {
-    if (state_->frozen) {
-        state_->errors.push_back(Error{.status = Status::internal_server_error,
-                                       .message = "the fallback cannot be set after the router is frozen"});
-        return;
+bool HostRouter::State::set_fallback(Handler handler) {
+    if (frozen) {
+        errors.push_back(Error{.status = Status::internal_server_error,
+                               .message = "the fallback cannot be set after the router is frozen"});
+        return false;
     }
-    state_->fallback = std::move(handler);
+    fallback = std::move(handler);
+    fallback_router.reset();
+    return true;
 }
+
+void HostRouter::route(std::string_view host, Handler handler) { (void)state_->add(host, std::move(handler)); }
 
 void HostRouter::route(std::string_view host, const Router& router) {
-    state_->routers.push_back(router);
-    route(host, Handler{router});
+    if (state_->add(host, Handler{router}) && !std::ranges::contains(state_->routers, router.state_, &Router::state_)) {
+        state_->routers.push_back(router);
+    }
 }
 
+void HostRouter::fallback(Handler handler) { (void)state_->set_fallback(std::move(handler)); }
+
 void HostRouter::fallback(const Router& router) {
-    state_->routers.push_back(router);
-    fallback(Handler{router});
+    if (state_->set_fallback(Handler{router})) {
+        state_->fallback_router = router;
+    }
 }
 
 void HostRouter::freeze() {
     state_->frozen = true;
     std::ranges::for_each(state_->routers, &Router::freeze);
+    if (state_->fallback_router) {
+        state_->fallback_router->freeze();
+    }
 }
 
 std::vector<Error> HostRouter::errors() const {
     auto out = state_->errors;
     for (const auto& router : state_->routers) {
-        std::ranges::move(router.errors(), std::back_inserter(out));
+        out.append_range(router.errors());
+    }
+    const auto& fallback = state_->fallback_router;
+    if (fallback && !std::ranges::contains(state_->routers, fallback->state_, &Router::state_)) {
+        out.append_range(fallback->errors());
     }
     return out;
 }

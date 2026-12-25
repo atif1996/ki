@@ -119,6 +119,7 @@ public:
     KI_EXPORT asio::awaitable<Result> operator()(Request& request, Response& response) const;
 
 private:
+    friend class HostRouter;  // tells whether two handles are of one router
     explicit Router(std::shared_ptr<detail::RouterState> state) : state_{std::move(state)} {}
 
     std::shared_ptr<detail::RouterState> state_{};
@@ -130,7 +131,8 @@ private:
 // HostRouter sends each request to the handler registered for its host, as go-chi/hostrouter does. Hosts
 // are compared case-insensitively without the port; "*.example.com" matches any subdomain of example.com
 // (the longest matching suffix wins), and fallback serves hosts with no route, otherwise 404. Like Router,
-// it is a handle to shared state and records rejected registrations in errors(), which also gives those of its routers.
+// it is a handle to shared state and records rejected registrations in errors(), which also gives those of the routers
+// it uses.
 class HostRouter {
 public:
     KI_EXPORT HostRouter();

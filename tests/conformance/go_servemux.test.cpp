@@ -333,6 +333,26 @@ TEST_CASE("HostRouter refuses changes once frozen, and so do the routers it was 
     REQUIRE(inner.errors().size() == 1);
 }
 
+TEST_CASE("HostRouter reports the errors of each router it uses once") {
+    ki::Router broken;
+    broken.get("no-slash", named("never"));
+    REQUIRE(broken.errors().size() == 1);
+
+    ki::HostRouter hosts;
+    hosts.route("a.example", broken);
+    hosts.route("b.example", broken);
+    hosts.fallback(broken);
+    REQUIRE(hosts.errors().size() == 1);
+
+    ki::HostRouter refused;
+    refused.route("a.example:80", broken);
+    REQUIRE(refused.errors().size() == 1);  // the host's own
+    refused.fallback(broken);
+    REQUIRE(refused.errors().size() == 2);
+    refused.fallback(named("other"));
+    REQUIRE(refused.errors().size() == 1);
+}
+
 TEST_CASE("HostRouter ignores the port and the case of the host") {
     ki::HostRouter hosts;
     hosts.route("example.com", named("ok"));
