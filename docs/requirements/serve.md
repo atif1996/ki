@@ -52,7 +52,7 @@ ki shall send `100 Continue`, to a client that waits for it, only when the handl
 An error returned by a handler shall be answered with its status and message, and its cause given only to the
 application. A handler that throws shall end at most its own connection; if nothing was sent, the answer shall be 500
 without the exception's text. A failure after part of the response was sent shall never leave the client with what looks
-like a complete response.
+like a complete response. An application callback that fails while it is told of a failure shall not affect serving.
 
 **Verification:** test.
 **Notes:** An HTTP/1.0 client is told by a connection reset, which macOS can fail to deliver while much is in flight;
@@ -177,13 +177,15 @@ reads the body.
 ### REQ-KISERVE-022 — Request context
 
 A request's context shall give its deadline, whether and why it was cancelled, and a stop token that other threads can
-check. A cancelled handler shall see a cancellation error from what it awaits, not an exception.
+check. A cancelled handler shall see a cancellation error from what it awaits. If the handler lets that error
+escape as an exception, ki shall treat it as an error the handler returned.
 
 **Verification:** test.
 
 ### REQ-KISERVE-023 — Time limit for a handler
 
-ki shall provide middleware that cancels a handler after a time limit and answers 503 if nothing was sent. A nested
+ki shall provide middleware that cancels a handler after a time limit and answers 503 if nothing was sent. The
+limit shall also end a response that is still being sent, even to a client that has closed its sending side. A nested
 limit shall only bring the deadline forward. The same limit shall be available for every request of a server.
 
 **Verification:** test.

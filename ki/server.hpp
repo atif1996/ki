@@ -53,6 +53,7 @@ struct ServerOptions {
 
     // on_error is told of failures a client does not see in full: a handler's exception, an Error with a cause, a
     // response cut short, and failing to accept connections. It may be called from any thread running the server.
+    // What it throws is ignored.
     std::function<void(const Error&)> on_error{};
 };
 

@@ -44,7 +44,10 @@ struct ServerState {
 
     void report(const Error& error) const {
         if (options.on_error) {
-            options.on_error(error);
+            try {
+                options.on_error(error);
+            } catch (...) {  // NOLINT(bugprone-empty-catch): there is nobody left to tell
+            }
         }
     }
 };
@@ -82,7 +85,7 @@ private:
     asio::awaitable<bool> read_head();
     asio::awaitable<Next> serve_request();
     // answer replies with error in place of what the handler had prepared.
-    asio::awaitable<Next> answer(const RequestHead& head, const Headers& prepared, const Error& error);
+    asio::awaitable<Next> answer(const RequestHead& head, const Headers& prepared, const Error& error, bool keep_alive);
     asio::awaitable<void> refuse(Status status);
     asio::awaitable<void> close(Next how);
 
@@ -92,6 +95,8 @@ private:
     asio::awaitable<Result> more_input();
     // parse_body parses what has arrived of the current request's body.
     Result parse_body();
+    // must_stop is whether the current handler's writes should fail.
+    asio::awaitable<bool> must_stop();
     asio::awaitable<Result> write_all(std::span<asio::const_buffer> parts);
 
     // set_deadline closes the connection unless it is moved or cleared within limit.

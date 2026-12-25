@@ -309,6 +309,7 @@ TEST_CASE("a handler that throws ends only its own connection", "[REQ-KISERVE-00
     const auto reply = client.request(get("/throw"));
     REQUIRE(reply.status == 500);
     REQUIRE(reply.body.find("secret") == std::string::npos);
+    REQUIRE(reply.header("Connection") == "close");
     REQUIRE(client.closed());
     Client late{server.endpoint};
     const auto part = late.request(get("/throw-late"));
@@ -318,6 +319,20 @@ TEST_CASE("a handler that throws ends only its own connection", "[REQ-KISERVE-00
     REQUIRE(other.request(get("/hello")).body == "hello");
     REQUIRE(server.errors().size() == 2);
     REQUIRE(server.errors()[0].message.find("secret") != std::string::npos);
+}
+
+TEST_CASE("an error callback that throws does not affect serving", "[REQ-KISERVE-006]") {
+    ki::Router router = routes();
+    router.get("/throw", [](Request&, Response&) -> Task {
+        throw std::runtime_error("handler");
+        co_return Result{};
+    });
+    TestServer server{router, {.on_error = [](const ki::Error&) { throw std::runtime_error("callback"); }}};
+    Client client{server.endpoint};
+    REQUIRE(client.request(get("/throw")).status == 500);
+    REQUIRE(client.closed());
+    REQUIRE(Client{server.endpoint}.request(get("/hello")).status == 200);
+    REQUIRE(server.errors().size() == 1);
 }
 
 TEST_CASE("a cut response never looks complete to an HTTP/1.0 client", "[REQ-KISERVE-006]") {

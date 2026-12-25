@@ -201,6 +201,10 @@ private:
                          asio::const_buffer{asio::buffer(end)}};
         auto sent = co_await c_.write_all(parts);
         pending_.clear();
+        if (!sent) {
+            // Ending the response as usual would make it look complete.
+            broken_ = true;
+        }
         co_return sent;
     }
 
@@ -380,15 +384,13 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
         if (sent != Sent::nothing) {
             co_return sent == Sent::until_close ? Next::abort : Next::close;
         }
-        const auto next = co_await answer(head, response.headers(), ended.result.error());
-        co_return keep_alive ? next : Next::close;
+        co_return co_await answer(head, response.headers(), ended.result.error(), keep_alive);
     }
     co_return keep_alive && !client_left_ ? Next::request : Next::close;
 }
 
 asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, const Headers& prepared,
-                                                     const Error& error) {
-    bool keep_alive = head.keep_alive && server_->options.keep_alive;
+                                                     const Error& error, bool keep_alive) {
     Sent sent = Sent::nothing;
     Response response{std::make_unique<Writer>(*this, head.method == "HEAD", head.http_1_0, keep_alive, sent)};
     // Headers from middleware still apply, but not those that described the response being replaced.
@@ -488,14 +490,23 @@ Result Connection::parse_body() {
     return {};
 }
 
-asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> parts) {
-    // A client that closed only its sending side, which looks the same as leaving, still gets its response.
-    if (!client_left_ && co_await is_cancelled()) {
-        co_return std::unexpected(cancelled());
+asio::awaitable<bool> Connection::must_stop() {
+    if (!client_left_) {
+        co_return co_await is_cancelled();
     }
+    // A client that closed only its sending side, which looks the same as leaving, still gets its response in the
+    // time allowed.
+    const auto deadline = context_ ? context_->get().deadline() : std::nullopt;
+    co_return deadline && *deadline <= std::chrono::steady_clock::now();
+}
+
+asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> parts) {
     while (asio::buffer_size(parts) > 0) {
+        if (co_await must_stop()) {
+            co_return std::unexpected(cancelled());
+        }
         set_deadline(server_->options.stall_timeout);
-        // Not cancelled with the handler, which would cut the response at an unknown byte.
+        // Not cancelled with the handler: the client may have received the part, and stall_timeout bounds the wait.
         auto [error, n] =
             co_await socket_.async_write_some(parts, asio::bind_cancellation_slot(asio::cancellation_slot{}, checked));
         clear_deadline();

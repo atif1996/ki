@@ -256,6 +256,22 @@ TEST_CASE("a client that leaves cancels its handler", "[REQ-KISERVE-021]") {
     }
 }
 
+TEST_CASE("a client that leaves is not reported as an exception", "[REQ-KISERVE-021][REQ-KISERVE-022]") {
+    std::atomic<bool> started = false;
+    TestServer server{[&](Request&, Response&) -> Task {
+        asio::steady_timer timer{co_await asio::this_coro::executor, 1h};
+        started = true;
+        co_await timer.async_wait(asio::use_awaitable);
+        co_return Result{};
+    }};
+    Client client{server.endpoint};
+    client.send(get("/"));
+    REQUIRE(eventually([&] { return started.load(); }));
+    client.close();
+    REQUIRE(server.shutdown(patience));
+    REQUIRE(server.errors().empty());
+}
+
 TEST_CASE("a client that leaves while sending its body fails the read", "[REQ-KISERVE-021]") {
     std::promise<ki::Error> failed;
     TestServer server{[&](Request& req, Response&) -> Task {
@@ -295,4 +311,62 @@ TEST_CASE("a time limit ends a response that is still being sent", "[REQ-KISERVE
                       {.request_timeout = 100ms}};
     Client client{server.endpoint};
     REQUIRE_FALSE(client.request(get("/")).ended);
+}
+
+TEST_CASE("a time limit ends a response to a client that closed its sending side", "[REQ-KISERVE-023]") {
+    TestServer server{[](Request&, Response& res) -> Task {
+                          while (true) {
+                              if (auto written = co_await res.write(std::string(10'000, 'a')); !written) {
+                                  co_return written;
+                              }
+                              co_await pause(1ms);
+                          }
+                      },
+                      {.request_timeout = 100ms}};
+    Client client{server.endpoint};
+    client.send(get("/"));
+    client.close_sending();
+    require_within(100ms, [&] {
+        const auto give_up = Clock::now() + 2 * slack;
+        while (client.receive() && Clock::now() < give_up) {
+        }
+    });
+}
+
+TEST_CASE("a time limit ends a single long write", "[REQ-KISERVE-023]") {
+    std::atomic<bool> ended = false;
+    TestServer server{[&](Request&, Response& res) -> Task {
+                          auto written = co_await res.write(std::string(200'000'000, 'a'));
+                          ended = true;
+                          co_return written;
+                      },
+                      {.request_timeout = 100ms}};
+    Client client{server.endpoint};
+    client.send(get("/"));
+    const auto give_up = Clock::now() + 2 * slack;
+    while (!ended && Clock::now() < give_up) {
+        (void)client.receive();
+        std::this_thread::sleep_for(2ms);
+    }
+    REQUIRE(Clock::now() < give_up);
+}
+
+TEST_CASE("a response cut by a time limit never looks complete", "[REQ-KISERVE-006][REQ-KISERVE-023]") {
+    TestServer server{[](Request& req, Response& res) -> Task {
+                          if (req.path() == "/length") {
+                              (void)res.set_header("Content-Length", "100000000");
+                          }
+                          // Ignores that its writes fail.
+                          for (int n = 0; n < 10'000; ++n) {
+                              if (co_await res.write(std::string(10'000, 'a'))) {
+                                  co_await pause(1ms);
+                              }
+                          }
+                          co_return Result{};
+                      },
+                      {.request_timeout = 100ms}};
+    for (const auto* target : {"/chunks", "/length"}) {
+        Client client{server.endpoint};
+        REQUIRE_FALSE(client.request(get(target)).ended);
+    }
 }

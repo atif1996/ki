@@ -82,9 +82,14 @@ public:
 private:
     ServerOptions with_errors(ServerOptions options, bool keep_alive) {
         options.keep_alive = keep_alive;
-        options.on_error = [this](const Error& error) {
-            const std::scoped_lock lock{mutex_};
-            errors_.push_back(error);
+        options.on_error = [this, then = std::move(options.on_error)](const Error& error) {
+            {
+                const std::scoped_lock lock{mutex_};
+                errors_.push_back(error);
+            }
+            if (then) {
+                then(error);
+            }
         };
         return options;
     }
