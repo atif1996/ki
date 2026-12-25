@@ -1,0 +1,220 @@
+# Serving requirements (KISERVE)
+
+Accepting connections, HTTP/1.1 on them, limits on what clients can use, cancellation, files, and blocking work.
+Limits and times are configurable unless a requirement says otherwise.
+
+## Connections
+
+### REQ-KISERVE-001 — Serving
+
+ki shall accept TCP connections on a given address and port and pass each request to the application's handler. It
+shall report an address it cannot use, and a router with registration errors, instead of serving.
+
+**Verification:** test.
+
+### REQ-KISERVE-002 — Persistent connections
+
+ki shall serve successive and pipelined requests on one connection, answering in the order they were sent. Bytes of
+one request shall never be read as part of another.
+
+**Verification:** test.
+
+### REQ-KISERVE-003 — Request bodies
+
+A handler shall be able to read a request body as it arrives, sent with a length or chunked, without ki holding the
+whole body in memory.
+
+**Verification:** test.
+
+### REQ-KISERVE-004 — Response bodies
+
+A response shall state its length, or be chunked, so that a client can tell a complete response from one cut short;
+to an HTTP/1.0 client, ki may instead end the response by closing the connection. A response to HEAD, or with status
+204 or 304, shall have no body. A response that does not match the length its handler declared shall be cut short.
+
+**Verification:** test.
+
+### REQ-KISERVE-005 — 100 Continue
+
+ki shall send `100 Continue`, to a client that waits for it, only when the handler first reads the body.
+
+**Verification:** test.
+
+### REQ-KISERVE-006 — Handler failure
+
+An error returned by a handler shall be answered with its status and message, and its cause given only to the
+application. A handler that throws shall end at most its own connection. A failure after part of the response was sent
+shall never leave the client with what looks like a complete response.
+
+**Verification:** test.
+**Notes:** An HTTP/1.0 client is told by a connection reset, which macOS can fail to deliver while much is in flight;
+the client then waits until its own time limit.
+
+### REQ-KISERVE-007 — Several threads
+
+ki shall serve connections from several threads at once, and shall never run two requests of one connection at once.
+
+**Verification:** test.
+
+## What is refused
+
+A refused request is answered and its connection closed.
+
+### REQ-KISERVE-008 — Ambiguous requests
+
+ki shall refuse a request whose end is ambiguous, with 400: one with both `Content-Length` and `Transfer-Encoding`,
+more than one of either, an invalid value of either, a folded header line, or malformed chunks. It shall answer a
+transfer coding it cannot decode with 501. After a request to upgrade to another protocol, ki shall read no further
+request from the connection.
+
+**Verification:** test.
+
+### REQ-KISERVE-009 — Host
+
+ki shall refuse, with 400, an HTTP/1.1 request with a missing, repeated or invalid `Host`.
+
+**Verification:** test.
+
+### REQ-KISERVE-010 — Header limits
+
+ki shall refuse, with 431, a request whose headers exceed a limit in bytes or number. Trailers and chunk extensions
+shall count toward the limits.
+
+**Verification:** test.
+
+### REQ-KISERVE-011 — Target limit
+
+ki shall refuse, with 414, a request whose target exceeds a limit.
+
+**Verification:** test.
+
+### REQ-KISERVE-012 — Body limit
+
+Reading a request body past a limit shall fail with an error that is answered with 413 when the handler returns it,
+and shall fail before any of the body is read when its `Content-Length` exceeds the limit. A route shall be able to
+set a smaller or larger limit than the server's.
+
+**Verification:** test.
+
+### REQ-KISERVE-013 — Any input
+
+No sequence of bytes from a client shall crash the server or cause undefined behavior.
+
+**Verification:** test — the parser's tests under AddressSanitizer and UndefinedBehaviorSanitizer, and a fuzzer that CI
+runs on every pull request.
+
+## Time limits
+
+### REQ-KISERVE-014 — Headers
+
+ki shall close a connection whose request headers do not arrive in full within a time limit.
+
+**Verification:** test.
+
+### REQ-KISERVE-015 — Idle connections
+
+ki shall close a connection that waits for its next request longer than a time limit.
+
+**Verification:** test.
+
+### REQ-KISERVE-016 — Stalled transfers
+
+ki shall close a connection when a request or response body makes no progress for a time limit.
+
+**Verification:** test.
+
+### REQ-KISERVE-017 — Slow transfers
+
+A transfer that keeps making progress shall not be ended for the time it takes in total, unless the application sets
+such a limit. Connection time limits shall not apply to the time a handler works without using the connection.
+
+**Verification:** test.
+**Notes:** A client can therefore hold a connection by sending very slowly. An application exposed to that sets a time
+limit for each request, or relies on the proxy in front of it.
+
+### REQ-KISERVE-018 — Defaults
+
+Every size limit, and every time limit but the total time of a request, shall be on by default.
+
+**Verification:** test.
+
+## Shutdown and cancellation
+
+### REQ-KISERVE-019 — Graceful shutdown
+
+On shutdown ki shall accept no new connections, close idle ones, and let requests in progress finish until a deadline.
+
+**Verification:** test.
+
+### REQ-KISERVE-020 — Shutdown deadline
+
+At the shutdown's deadline ki shall cancel the remaining handlers, close their connections and report that the
+shutdown was not clean.
+
+**Verification:** test.
+
+### REQ-KISERVE-021 — Client gone
+
+When a client disconnects, ki shall cancel its handler, once the request has arrived in full or when the handler next
+reads the body.
+
+**Verification:** test.
+
+### REQ-KISERVE-022 — Request context
+
+A request's context shall give its deadline, whether and why it was cancelled, and a stop token that other threads can
+check. A cancelled handler shall see a cancellation error from what it awaits, not an exception.
+
+**Verification:** test.
+
+### REQ-KISERVE-023 — Time limit for a handler
+
+ki shall provide middleware that cancels a handler after a time limit and answers 503 if nothing was sent. A nested
+limit shall only bring the deadline forward. The same limit shall be available for every request of a server.
+
+**Verification:** test.
+
+## Files and blocking work
+
+### REQ-KISERVE-024 — Sending a file
+
+ki shall send a file with its length and content type without holding the whole file in memory, reading it on an
+executor the application chooses.
+
+**Verification:** test.
+
+### REQ-KISERVE-025 — Serving a folder
+
+ki shall serve the files under a folder, and shall never send a file outside it, however it is named: with `..`,
+escapes, backslashes or symbolic links. It shall never list a folder.
+
+**Verification:** test.
+**Notes:** Does not hold against someone who can change links in the folder while it is served.
+
+### REQ-KISERVE-026 — Caching
+
+ki shall send an entity tag and a modification time with each file, and shall answer 304 when the client's copy is
+current.
+
+**Verification:** test.
+
+### REQ-KISERVE-027 — Partial content
+
+ki shall answer a request for a single valid range of a file with 206 and that part, and one for a range outside the
+file with 416. When the file is no longer the version the client names, ki shall send all of it.
+
+**Verification:** test.
+
+### REQ-KISERVE-028 — Files that fail or change
+
+If a file cannot be read to its end, or its size or modification time changes while it is sent, the client shall never
+receive what looks like a complete response.
+
+**Verification:** test.
+
+### REQ-KISERVE-029 — Blocking work
+
+A handler shall be able to run blocking work on an `asio::thread_pool` and wait for its result while other requests are
+served. A cancelled handler shall not end before work it started has stopped using its request.
+
+**Verification:** test.

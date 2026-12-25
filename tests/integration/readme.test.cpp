@@ -1,11 +1,24 @@
-// The request-values example from README.md, compiled and run so the documentation stays accurate.
+// The examples from README.md, compiled and run so the documentation stays accurate.
+
+#include "server_support.hpp"
 
 #include <ki/ki.hpp>
 #include <ki/test/recorder.hpp>
 
+#include <asio/co_spawn.hpp>
+#include <asio/detached.hpp>
+#include <asio/io_context.hpp>
+#include <asio/signal_set.hpp>
+#include <asio/thread_pool.hpp>
+#include <asio/use_awaitable.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <csignal>
+#include <cstdio>
+#include <print>
 #include <string>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -33,6 +46,46 @@ asio::awaitable<ki::Result> greet(ki::Request& req, ki::Response& res) {
 }
 // --- README example ends ---
 
+std::string slow_query() { return "report"; }
+
+// --- README server example begins ---
+ki::Router make_router(asio::thread_pool& pool) {
+    ki::Router router;
+    router.subtree("/", ki::serve_files("web", pool.get_executor()));
+    router.get("/hello/{name}", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
+        co_return co_await res.text("hello " + std::string{req.path_value("name")});
+    });
+    router.get("/report", [&pool](ki::Request&, ki::Response& res) -> asio::awaitable<ki::Result> {
+        const auto text = co_await asio::co_spawn(
+            pool, []() -> asio::awaitable<std::string> { co_return slow_query(); }, asio::use_awaitable);
+        co_return co_await res.text(text);
+    });
+    return router;
+}
+
+asio::awaitable<void> stop_on_signal(ki::Server server) {
+    asio::signal_set signals{co_await asio::this_coro::executor, SIGINT, SIGTERM};
+    co_await signals.async_wait(asio::use_awaitable);
+    (void)co_await server.shutdown(std::chrono::seconds{10});
+}
+
+int serve(asio::ip::port_type port) {
+    asio::thread_pool pool{4};  // for files and other blocking work
+    asio::io_context io;
+    ki::Server server{make_router(pool), {.on_error = [](const ki::Error& error) {
+                          std::println(stderr, "{} {}", error.message, error.cause.message());
+                      }}};
+    const auto address = server.listen(io.get_executor(), {asio::ip::address_v4::loopback(), port});
+    if (!address) {
+        std::println(stderr, "cannot listen: {}", address.error().cause.message());
+        return 1;
+    }
+    asio::co_spawn(io, stop_on_signal(server), asio::detached);
+    io.run();  // on as many threads as you like
+    return 0;
+}
+// --- README server example ends ---
+
 }  // namespace
 
 TEST_CASE("README: middleware stores a value and the handler reads it") {
@@ -56,4 +109,34 @@ TEST_CASE("README: value_or and with") {
     std::string seen;
     REQUIRE(request.with(user_key, [&](const User& u) { seen = u.name; }));
     REQUIRE(seen == "lin");
+}
+
+TEST_CASE("README: the server answers until it is told to stop") {
+    using namespace ki::testing;
+    asio::ip::tcp::endpoint address;
+    {
+        asio::io_context io;
+        const asio::ip::tcp::acceptor free{io, {asio::ip::address_v4::loopback(), 0}};
+        address = free.local_endpoint();
+    }
+    int code = -1;
+    std::thread thread{[&] { code = serve(address.port()); }};
+    std::string hello;
+    std::string report;
+    const bool answered = eventually([&] {
+        try {
+            Client client{address};
+            hello = client.request(get("/hello/ada")).body;
+            report = client.request(get("/report")).body;
+            return true;
+        } catch (const std::exception&) {  // not listening yet
+            return false;
+        }
+    });
+    (void)std::raise(SIGTERM);
+    thread.join();
+    REQUIRE(answered);
+    REQUIRE(hello == "hello ada");
+    REQUIRE(report == "report");
+    REQUIRE(code == 0);
 }

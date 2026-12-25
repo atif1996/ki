@@ -3,9 +3,72 @@
 A chi-style router and Go `net/http`-style HTTP server for C++23 coroutines, built on standalone Asio
 and llhttp.
 
-ki has its core request and response types, structured logging, and a chi-compatible router; there is no
-server or middleware yet. See [docs/PLAN.md](docs/PLAN.md) for the design, the phases and the tests that
+ki has a chi-compatible router, an HTTP/1.1 server with time and size limits, file serving, and structured
+logging. Of the middleware, only time and body limits exist yet. See [docs/PLAN.md](docs/PLAN.md) for the design, the phases and the tests that
 define when each phase is done.
+
+## Serving
+
+This program serves the files in `web`, a page, and a report that takes a while to make, until it is told to stop:
+
+```cpp
+ki::Router make_router(asio::thread_pool& pool) {
+    ki::Router router;
+    router.subtree("/", ki::serve_files("web", pool.get_executor()));
+    router.get("/hello/{name}", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
+        co_return co_await res.text("hello " + std::string{req.path_value("name")});
+    });
+    router.get("/report", [&pool](ki::Request&, ki::Response& res) -> asio::awaitable<ki::Result> {
+        const auto text = co_await asio::co_spawn(
+            pool, []() -> asio::awaitable<std::string> { co_return slow_query(); }, asio::use_awaitable);
+        co_return co_await res.text(text);
+    });
+    return router;
+}
+
+asio::awaitable<void> stop_on_signal(ki::Server server) {
+    asio::signal_set signals{co_await asio::this_coro::executor, SIGINT, SIGTERM};
+    co_await signals.async_wait(asio::use_awaitable);
+    (void)co_await server.shutdown(std::chrono::seconds{10});
+}
+
+int serve(asio::ip::port_type port) {
+    asio::thread_pool pool{4};  // for files and other blocking work
+    asio::io_context io;
+    ki::Server server{make_router(pool), {.on_error = [](const ki::Error& error) {
+                          std::println(stderr, "{} {}", error.message, error.cause.message());
+                      }}};
+    const auto address = server.listen(io.get_executor(), {asio::ip::address_v4::loopback(), port});
+    if (!address) {
+        std::println(stderr, "cannot listen: {}", address.error().cause.message());
+        return 1;
+    }
+    asio::co_spawn(io, stop_on_signal(server), asio::detached);
+    io.run();  // on as many threads as you like
+    return 0;
+}
+```
+
+- **Threads are yours.** `Server` runs on the `io_context` you give it. A handler that blocks holds up other
+  requests, so blocking work goes to an `asio::thread_pool`, as `/report` does. The pool's queue has no limit.
+- **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers, 60 s idle and 30 s
+  without a byte moving. `ki::ServerOptions` changes them, and `ki::body_limit(bytes)` changes the body's for a route.
+- **Plain HTTP only.** Listen on `127.0.0.1` behind a proxy that terminates TLS, such as nginx, Caddy or Envoy, which
+  also limits how many connections and requests a client may make.
+- **Headers only.** `import ki;` does not offer the server yet.
+
+### Time limits and cancellation
+
+`req.context()` works as Go's `context.Context`. Work is cancelled when the client leaves, a time limit passes or the
+server stops: what the handler awaits then fails with `asio::error::operation_aborted`.
+
+| Go | ki |
+|---|---|
+| `context.WithTimeout` for a route | `router.use(ki::timeout(5s))`, which answers 503 |
+| `context.WithTimeout` for one call | `co_await timer.async_wait(asio::cancel_after(2s, asio::use_awaitable))` |
+| `ctx.Deadline()` | `req.context().deadline()` |
+| `ctx.Done()`, in work on another thread | `req.context().stop_token()`, copied into the work |
+| `context.Cause(ctx)` | `req.context().cause()` |
 
 ## Passing values through a request
 
@@ -108,7 +171,7 @@ ctest --preset vcpkg-release
 
 ```cmake
 find_package(ki CONFIG REQUIRED)
-target_link_libraries(app PRIVATE ki::ki ki::log)     # the HTTP types and router; structured logging
+target_link_libraries(app PRIVATE ki::ki ki::log)     # the HTTP types, router and server; structured logging
 target_link_libraries(app_tests PRIVATE ki::test)     # the Recorder, for tests only
 ```
 
@@ -150,13 +213,14 @@ public headers under `<prefix>/include/ki/`.
 
 | Directory | Library | Include as |
 |---|---|---|
-| `ki/` | `ki::ki`: the HTTP types and the router | `<ki/router.hpp>`, or `<ki/ki.hpp>` for everything |
+| `ki/` | `ki::ki`: the HTTP types, the router and the server | `<ki/router.hpp>`, or `<ki/ki.hpp>` for everything |
 | `ki/log/` | `ki::log`: structured logging | `<ki/log/log.hpp>` |
 | `ki/test/` | `ki::test`: the Recorder for testing handlers | `<ki/test/recorder.hpp>` |
 
 - Unit tests sit next to the code they test, as `*.test.cpp`.
 - `tests/conformance` holds the ported chi and Go router suites, and `tests/integration` the tests that use
   several libraries together.
+- `tests/fuzz` holds the fuzzer of the HTTP parser, built with `-DKI_BUILD_FUZZERS=ON` and Clang.
 - `tests/consumer` is a separate project built against the installed package; `conan create` runs it.
 - `ki/detail/` holds private headers and sources, which are not installed.
 
@@ -173,6 +237,7 @@ container. It uses Apple's [container](https://github.com/apple/container) (`bre
 python3 scripts/linux_check.py                  # both compilers
 python3 scripts/linux_check.py --compiler gcc-15
 python3 scripts/linux_check.py --engine docker  # skip Apple's container
+python3 scripts/linux_check.py --sanitizers     # the sanitizers and the fuzzer instead
 ```
 
 The two engines keep separate images and Conan cache volumes, so the first run on each builds the
