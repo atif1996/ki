@@ -39,6 +39,7 @@ void Http1Parser::reset() {
     header_count_ = 0;
     head_done_ = false;
     complete_ = false;
+    failed_ = false;
     error_status_ = Status::bad_request;
 }
 
@@ -56,7 +57,7 @@ const llhttp_settings_t& Http1Parser::settings() noexcept {
         s.on_chunk_extension_name = [](llhttp_t* p, const char*, std::size_t n) { return self(p).count(n); };
         s.on_chunk_extension_value = [](llhttp_t* p, const char*, std::size_t n) { return self(p).count(n); };
         s.on_body = [](llhttp_t* p, const char* at, std::size_t n) {
-            self(p).body_->append(at, n);
+            self(p).body_->get().append(at, n);
             return 0;
         };
         s.on_message_complete = [](llhttp_t* p) {
@@ -147,13 +148,16 @@ Http1Parser::Parsed Http1Parser::parse(std::string_view input, std::string& body
     if (complete_) {
         return {.event = Event::complete, .used = 0};
     }
+    if (failed_) {
+        return {.event = Event::failed, .used = 0};
+    }
     const bool in_head = !head_done_;
-    body_ = &body;
+    body_ = body;
     llhttp_resume(&parser_);
     const auto error = llhttp_execute(&parser_, input.data(), input.size());
-    body_ = nullptr;
-    const auto used = error == HPE_OK ? input.size()
-                                      : static_cast<std::size_t>(llhttp_get_error_pos(&parser_) - input.data());
+    body_.reset();
+    const auto used =
+        error == HPE_OK ? input.size() : static_cast<std::size_t>(llhttp_get_error_pos(&parser_) - input.data());
     if (complete_) {
         return {.event = Event::complete, .used = used};
     }
@@ -161,6 +165,7 @@ Http1Parser::Parsed Http1Parser::parse(std::string_view input, std::string& body
         return {.event = Event::head, .used = used};
     }
     if (error != HPE_OK) {
+        failed_ = true;
         return {.event = Event::failed, .used = used};
     }
     return {.event = Event::need_input, .used = used};

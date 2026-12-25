@@ -1,0 +1,132 @@
+// Plan T3.5.
+
+#include <ki/router.hpp>
+#include <ki/test/recorder.hpp>
+#include <ki/timeout.hpp>
+
+#include <asio/as_tuple.hpp>
+#include <asio/error.hpp>
+#include <asio/steady_timer.hpp>
+#include <asio/this_coro.hpp>
+#include <asio/use_awaitable.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <optional>
+#include <stdexcept>
+#include <system_error>
+
+namespace {
+
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+using Task = asio::awaitable<ki::Result>;
+
+asio::awaitable<std::error_code> pause(Clock::duration time) {
+    asio::steady_timer timer{co_await asio::this_coro::executor, time};
+    const auto [error] = co_await timer.async_wait(asio::as_tuple(asio::use_awaitable));
+    co_return error;
+}
+
+ki::test::Recorded run(const ki::Handler& handler) {
+    auto request = ki::test::make_request("GET", "/");
+    return ki::test::Recorder::run(handler, request);
+}
+
+}  // namespace
+
+TEST_CASE("a handler over its time is cancelled and answered 503", "[REQ-KISERVE-023]") {
+    std::error_code seen;
+    std::optional<ki::CancelCause> cause;
+    bool stopped = false;
+    const auto begin = Clock::now();
+    const auto out = run(ki::timeout(50ms)([&](ki::Request& req, ki::Response&) -> Task {
+        const auto token = req.context().stop_token();
+        seen = co_await pause(1h);
+        cause = req.context().cause();
+        stopped = token.stop_requested();
+        co_return std::unexpected(ki::Error{.cause = seen});
+    }));
+    REQUIRE(Clock::now() - begin < 10s);
+    REQUIRE(seen == asio::error::operation_aborted);
+    REQUIRE(cause == ki::CancelCause::deadline_passed);
+    REQUIRE(stopped);
+    REQUIRE_FALSE(out.result);
+    REQUIRE(out.result.error().status == ki::Status::service_unavailable);
+}
+
+TEST_CASE("a handler under its time is unaffected", "[REQ-KISERVE-023]") {
+    const auto out = run(ki::timeout(1h)([](ki::Request& req, ki::Response& res) -> Task {
+        REQUIRE(req.context().deadline() > Clock::now() + 59min);
+        co_await pause(1ms);
+        REQUIRE_FALSE(req.context().cause());
+        co_return co_await res.text("done");
+    }));
+    REQUIRE(out.result);
+    REQUIRE(out.body == "done");
+}
+
+TEST_CASE("a result reached in spite of the timeout stands", "[REQ-KISERVE-023]") {
+    const auto out = run(ki::timeout(10ms)([](ki::Request&, ki::Response& res) -> Task {
+        co_await pause(1h);
+        co_return co_await res.text("partial");
+    }));
+    REQUIRE(out.result);
+    REQUIRE(out.body == "partial");
+}
+
+TEST_CASE("a nested timeout only brings the deadline forward", "[REQ-KISERVE-023]") {
+    std::optional<Clock::time_point> outer;
+    std::optional<Clock::time_point> inner;
+    std::optional<Clock::time_point> after;
+    const ki::Handler innermost = [&](ki::Request& req, ki::Response&) -> Task {
+        inner = req.context().deadline();
+        co_return ki::Result{};
+    };
+    const auto around = [&](const ki::Handler& next) -> ki::Handler {
+        return [&, next](ki::Request& req, ki::Response& res) -> Task {
+            outer = req.context().deadline();
+            auto result = co_await next(req, res);
+            after = req.context().deadline();
+            co_return result;
+        };
+    };
+    (void)run(ki::timeout(1h)(around(ki::timeout(2h)(innermost))));
+    REQUIRE(inner == outer);
+    (void)run(ki::timeout(2h)(around(ki::timeout(1h)(innermost))));
+    REQUIRE(inner < outer);
+    REQUIRE(after == outer);
+}
+
+TEST_CASE("a cancellation from outside passes through a timeout", "[REQ-KISERVE-023]") {
+    std::error_code seen;
+    auto request = ki::test::make_request("GET", "/");
+    (void)ki::test::Recorder::run(ki::timeout(1h)([&](ki::Request&, ki::Response&) -> Task {
+                                      seen = co_await pause(1h);
+                                      co_return ki::Result{};
+                                  }),
+                                  request, 20ms);
+    REQUIRE(seen == asio::error::operation_aborted);
+    REQUIRE_FALSE(request.context().cause());
+}
+
+TEST_CASE("an exception passes through a timeout", "[REQ-KISERVE-023]") {
+    const auto out = run(ki::timeout(1h)([](ki::Request&, ki::Response&) -> Task {
+        throw std::runtime_error("oops");
+        co_return ki::Result{};
+    }));
+    REQUIRE(out.exception);
+}
+
+TEST_CASE("a timeout applies to the routes it is used on", "[REQ-KISERVE-023]") {
+    ki::Router router;
+    const auto has_deadline = [](ki::Request& req, ki::Response& res) -> Task {
+        co_return co_await res.text(req.context().deadline() ? "yes" : "no");
+    };
+    router.get("/free", has_deadline);
+    router.with({ki::timeout(1h)}).get("/timed", has_deadline);
+    auto timed = ki::test::make_request("GET", "/timed");
+    auto free = ki::test::make_request("GET", "/free");
+    REQUIRE(ki::test::Recorder::run(router, timed).body == "yes");
+    REQUIRE(ki::test::Recorder::run(router, free).body == "no");
+}

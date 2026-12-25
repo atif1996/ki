@@ -1,0 +1,561 @@
+#include <ki/detail/connection.hpp>
+
+#include <ki/detail/cancellable.hpp>
+#include <ki/detail/http_date.hpp>
+#include <ki/detail/strings.hpp>
+
+#include <asio/error.hpp>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <format>
+#include <memory>
+#include <utility>
+
+namespace ki::detail {
+namespace {
+
+using asio::ip::tcp;
+constexpr auto checked = asio::as_tuple(asio::use_awaitable);
+
+constexpr std::size_t read_size = std::size_t{16} << 10U;
+// A response that ends within this many bytes is sent whole, with a Content-Length; a longer one of unknown length
+// is chunked.
+constexpr std::size_t whole_response = std::size_t{4} << 10U;
+// How long a closing connection goes on taking in what the client still sends. Closing at once would reset it, and
+// the client could lose the response telling it why.
+constexpr std::chrono::milliseconds linger_time{500};
+
+Error cancelled() {
+    return {.status = Status::service_unavailable, .message = "cancelled", .cause = asio::error::operation_aborted};
+}
+
+asio::awaitable<bool> is_cancelled() {
+    const auto state = co_await asio::this_coro::cancellation_state;
+    co_return state.cancelled() != asio::cancellation_type::none;
+}
+
+std::string_view reason_or_unnamed(Status status) {
+    const auto reason = reason_phrase(status);
+    return reason.empty() ? "Unnamed" : reason;
+}
+
+bool equals_ignore_case(std::string_view a, std::string_view b) noexcept {
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return std::ranges::equal(a, b, {}, lower, lower);
+}
+
+// has_token is whether a comma-separated header names token.
+bool has_token(const Headers& headers, std::string_view name, std::string_view token) {
+    for (auto rest : headers.get_all(name)) {
+        while (!rest.empty()) {
+            const auto comma = std::min(rest.find(','), rest.size());
+            auto item = sub(rest, 0, comma);
+            rest = sub(rest, comma + 1);
+            const auto first = std::min(item.find_first_not_of(" \t"), item.size());
+            item = sub(item, first, item.find_last_not_of(" \t") + 1 - first);
+            if (equals_ignore_case(item, token)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+// Body gives a handler the current request's body as it arrives.
+class Connection::Body final : public BodySource {
+public:
+    explicit Body(Connection& connection) : c_{connection} {}
+
+    asio::awaitable<std::expected<std::size_t, Error>> read(std::span<std::byte> to) override {
+        if (co_await is_cancelled()) {
+            co_return std::unexpected(cancelled());
+        }
+        while (c_.body_taken_ == c_.body_.size()) {
+            c_.body_.clear();
+            c_.body_taken_ = 0;
+            if (c_.request_complete_) {
+                co_return std::size_t{0};
+            }
+            if (c_.input_.empty()) {
+                if (std::exchange(c_.expects_continue_, false)) {
+                    std::array parts{asio::buffer(std::string_view{"HTTP/1.1 100 Continue\r\n\r\n"})};
+                    if (auto sent = co_await c_.write_all(parts); !sent) {
+                        co_return std::unexpected(std::move(sent.error()));
+                    }
+                }
+                c_.set_deadline(c_.server_->options.stall_timeout);
+                auto more = co_await c_.more_input();
+                c_.clear_deadline();
+                if (!more) {
+                    co_return std::unexpected(std::move(more.error()));
+                }
+            }
+            if (auto parsed = c_.parse_body(); !parsed) {
+                co_return std::unexpected(std::move(parsed.error()));
+            }
+        }
+        const auto part = std::as_bytes(std::span{c_.body_}).subspan(c_.body_taken_);
+        const auto n = std::min(part.size(), to.size());
+        std::ranges::copy(part.first(n), to.begin());
+        c_.body_taken_ += n;
+        co_return n;
+    }
+
+private:
+    Connection& c_;
+};
+
+// Writer sends one response. It holds the head back until the body outgrows whole_response, is flushed or ends, so
+// that it can say how long a short response is and an error can still replace it.
+class Connection::Writer final : public ResponseTransport {
+public:
+    Writer(Connection& connection, bool is_head, bool http_1_0, bool& keep_alive, Sent& sent)
+        : c_{connection}, is_head_{is_head}, http_1_0_{http_1_0}, keep_alive_{keep_alive}, sent_{sent} {}
+
+    asio::awaitable<Result> write_head(Status status, const Headers& headers) override {
+        const auto code = static_cast<unsigned>(status);
+        if (code < 200 || code > 999) {
+            co_return broken("a response's status must be from 200 to 999");
+        }
+        status_ = status;
+        headers_ = headers;
+        bodiless_ = status == Status::no_content || status == Status::not_modified;
+        const auto lengths = headers.get_all("Content-Length");
+        if (!lengths.empty()) {
+            std::uint64_t length = 0;
+            const auto text = lengths.front();
+            const auto end = std::to_address(text.end());
+            const auto [stop, error] = std::from_chars(std::to_address(text.begin()), end, length);
+            if (lengths.size() > 1 || error != std::errc{} || stop != end) {
+                co_return broken("invalid Content-Length set by the handler");
+            }
+            declared_ = length;
+        }
+        co_return Result{};
+    }
+
+    asio::awaitable<Result> write_body(std::span<const std::byte> data) override {
+        if (broken_) {
+            co_return broken("the response already failed");
+        }
+        written_ += data.size();
+        if (bodiless_ && !data.empty()) {
+            co_return broken("this status allows no body");
+        }
+        if (declared_ && written_ > *declared_) {
+            co_return broken("the handler wrote more than its Content-Length");
+        }
+        if (is_head_ || data.empty()) {
+            co_return Result{};
+        }
+        if (sent_ == Sent::nothing && pending_.size() + data.size() <= whole_response) {
+            const auto before = pending_.size();
+            pending_.resize(before + data.size());
+            std::ranges::copy(data, std::as_writable_bytes(std::span{pending_}).subspan(before).begin());
+            co_return Result{};
+        }
+        co_return co_await send(data, false);
+    }
+
+    asio::awaitable<Result> flush() override {
+        co_return sent_ != Sent::nothing&& pending_.empty() ? Result{} : co_await send({}, false);
+    }
+
+    asio::awaitable<Result> finish() override {
+        if (broken_) {
+            co_return broken("the response already failed");
+        }
+        if (declared_ && written_ < *declared_ && !is_head_ && !bodiless_) {
+            co_return broken("the handler wrote less than its Content-Length");
+        }
+        co_return co_await send({}, true);
+    }
+
+private:
+    Result broken(std::string_view why) {
+        broken_ = true;
+        return std::unexpected(
+            Error{.message = std::string{why}, .cause = std::make_error_code(std::errc::protocol_error)});
+    }
+
+    asio::awaitable<Result> send(std::span<const std::byte> data, bool last) {
+        std::string head;
+        if (sent_ == Sent::nothing) {
+            head = commit(last);
+        }
+        const auto size = pending_.size() + data.size();
+        std::string chunk;
+        std::string_view end;
+        if (chunked_) {
+            if (size > 0) {
+                chunk = std::format("{:x}\r\n", size);
+            }
+            end = size > 0 ? (last ? "\r\n0\r\n\r\n" : "\r\n") : (last ? "0\r\n\r\n" : "");
+        }
+        std::array parts{asio::const_buffer{asio::buffer(head)}, asio::const_buffer{asio::buffer(chunk)},
+                         asio::const_buffer{asio::buffer(pending_)}, asio::const_buffer{data.data(), data.size()},
+                         asio::const_buffer{asio::buffer(end)}};
+        auto sent = co_await c_.write_all(parts);
+        pending_.clear();
+        co_return sent;
+    }
+
+    // commit decides how the body's end is marked and whether the connection goes on, and returns the head.
+    std::string commit(bool last) {
+        // What has arrived of the request may be all of it. If not, reading the rest could take forever.
+        if (!c_.request_complete_ && (!c_.parse_body() || !c_.request_complete_)) {
+            keep_alive_ = false;
+        }
+        if (c_.server_->stopping || has_token(headers_, "Connection", "close")) {
+            keep_alive_ = false;
+        }
+        c_.expects_continue_ = false;
+
+        if (status_ == Status::no_content) {
+            headers_.remove("Content-Length");
+        } else if (!declared_ && !bodiless_) {
+            if (last && (!is_head_ || written_ > 0)) {
+                (void)headers_.set("Content-Length", std::to_string(written_));
+            } else if (http_1_0_) {
+                keep_alive_ = false;
+                sent_ = Sent::until_close;
+            } else if (!is_head_) {
+                chunked_ = true;
+            }
+        }
+        headers_.remove("Connection");
+        headers_.remove("Transfer-Encoding");
+        if (!headers_.contains("Date")) {
+            (void)headers_.set("Date",
+                               http_date(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())));
+        }
+
+        auto head = std::format("HTTP/1.1 {} {}\r\n", static_cast<unsigned>(status_), reason_or_unnamed(status_));
+        for (const auto& [name, value] : headers_) {
+            head.append(name).append(": ").append(value).append("\r\n");
+        }
+        if (chunked_) {
+            head += "Transfer-Encoding: chunked\r\n";
+        }
+        if (!keep_alive_) {
+            head += "Connection: close\r\n";
+        } else if (http_1_0_) {
+            head += "Connection: keep-alive\r\n";
+        }
+        head += "\r\n";
+        if (sent_ == Sent::nothing) {
+            sent_ = Sent::framed;
+        }
+        return head;
+    }
+
+    Connection& c_;
+    bool is_head_;
+    bool http_1_0_;
+    bool& keep_alive_;
+    Sent& sent_;
+    Status status_ = Status::ok;
+    Headers headers_{};
+    std::string pending_{};
+    std::optional<std::uint64_t> declared_{};
+    std::uint64_t written_ = 0;
+    bool bodiless_ = false;
+    bool chunked_ = false;
+    bool broken_ = false;
+};
+
+Connection::Connection(std::shared_ptr<ServerState> server, tcp::socket socket, std::uint64_t id)
+    : server_{std::move(server)},
+      socket_{std::move(socket)},
+      id_{id},
+      parser_{{.max_header_bytes = server_->options.max_header_bytes,
+               .max_header_count = server_->options.max_header_count,
+               .max_target = server_->options.max_target}},
+      buffer_(read_size),
+      read_done_{socket_.get_executor(), std::chrono::steady_clock::time_point::max()},
+      watchdog_{socket_.get_executor()} {}
+
+Connection::~Connection() {
+    const std::scoped_lock lock{server_->mutex};
+    server_->connections.erase(id_);
+}
+
+asio::awaitable<void> Connection::run(std::shared_ptr<Connection> self) {
+    co_await asio::this_coro::throw_if_cancelled(false);
+    auto next = Next::request;
+    while (next == Next::request && co_await self->read_head()) {
+        next = co_await self->serve_request();
+    }
+    co_await self->close(next);
+    self->clear_deadline();
+    self->watchdog_.cancel();
+}
+
+asio::awaitable<bool> Connection::read_head() {
+    parser_.reset();
+    body_.clear();
+    body_taken_ = 0;
+    request_complete_ = false;
+    idle_ = input_.empty();
+    const bool first = std::exchange(first_, false);
+    if (idle_) {
+        if (server_->stopping) {
+            co_return false;
+        }
+        set_deadline(first ? server_->options.header_timeout : server_->options.idle_timeout);
+        if (!co_await more_input()) {
+            co_return false;
+        }
+    }
+    if (!first) {
+        set_deadline(server_->options.header_timeout);
+    }
+    while (true) {
+        const auto [event, used] = parser_.parse(input_, body_);
+        input_ = sub(input_, used);
+        if (event == Http1Parser::Event::head) {
+            clear_deadline();
+            co_return true;
+        }
+        if (event != Http1Parser::Event::need_input) {
+            co_await refuse(parser_.error_status());
+            co_return false;
+        }
+        if (!co_await more_input()) {
+            co_return false;
+        }
+    }
+}
+
+asio::awaitable<Connection::Next> Connection::serve_request() {
+    const auto head = std::move(parser_.head());
+    // Taking in what came with the head tells whether the request is complete, and so whether the client leaving can
+    // be seen while the handler works. A malformed body is the handler's to find, if it reads that far.
+    (void)parse_body();
+    expects_continue_ = head.has_body && !head.http_1_0 && has_token(head.headers, "Expect", "100-continue");
+
+    Request request{head.method, head.target, head.headers, std::make_unique<Body>(*this)};
+    if (request.target_error()) {
+        co_await refuse(Status::bad_request);
+        co_return Next::close;
+    }
+    request.limit_body(server_->options.max_body);
+
+    bool keep_alive = head.keep_alive;
+    Sent sent = Sent::nothing;
+    Response response{std::make_unique<Writer>(*this, head.method == "HEAD", head.http_1_0, keep_alive, sent)};
+    context_ = request.context();
+    auto ended = co_await run_cancellable(server_->handler, request, response, cancel_);
+    context_.reset();
+
+    if (ended.exception) {
+        std::string what = "the handler threw an exception";
+        try {
+            std::rethrow_exception(ended.exception);
+        } catch (const std::exception& e) {
+            what = std::format("the handler threw an exception: {}", e.what());
+        } catch (...) {  // NOLINT(bugprone-empty-catch): what already says all there is to say
+        }
+        server_->report({.message = std::move(what)});
+        ended.result = std::unexpected(Error{});
+        keep_alive = false;
+    } else if (ended.result) {
+        ended.result = co_await response.finish();
+    }
+    if (!ended.result) {
+        // What a client did to its own request is not news, unless it cut a response short.
+        const bool by_client = client_left_ || (timed_out_ && sent == Sent::nothing);
+        if (ended.result.error().cause && !by_client) {
+            server_->report(ended.result.error());
+        }
+    }
+    if (timed_out_) {
+        co_return Next::close;
+    }
+    if (!ended.result) {
+        if (sent != Sent::nothing) {
+            co_return sent == Sent::until_close ? Next::abort : Next::close;
+        }
+        const auto next = co_await answer(head, response.headers(), ended.result.error());
+        co_return keep_alive ? next : Next::close;
+    }
+    co_return keep_alive && !client_left_ ? Next::request : Next::close;
+}
+
+asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, const Headers& prepared,
+                                                     const Error& error) {
+    bool keep_alive = head.keep_alive;
+    Sent sent = Sent::nothing;
+    Response response{std::make_unique<Writer>(*this, head.method == "HEAD", head.http_1_0, keep_alive, sent)};
+    // Headers from middleware still apply, but not those that described the response being replaced.
+    for (const auto& [name, value] : prepared) {
+        (void)response.add_header(name, value);
+    }
+    for (const auto* name : {"Content-Length", "Content-Encoding", "Content-Range", "Accept-Ranges", "ETag",
+                             "Last-Modified", "Cache-Control"}) {
+        (void)response.remove_header(name);
+    }
+    (void)response.set_header("Content-Type", "text/plain; charset=utf-8");
+    (void)response.set_header("X-Content-Type-Options", "nosniff");
+    const auto code = static_cast<unsigned>(error.status);
+    (void)response.write_header(code >= 400 && code <= 599 ? error.status : Status::internal_server_error);
+    const std::string body{error.message.empty() ? reason_or_unnamed(response.status()) : error.message};
+    if (!co_await response.write(body + "\n") || !co_await response.finish()) {
+        co_return Next::close;
+    }
+    co_return keep_alive ? Next::request : Next::close;
+}
+
+asio::awaitable<void> Connection::refuse(Status status) {
+    const auto body = std::format("{} {}\n", static_cast<unsigned>(status), reason_or_unnamed(status));
+    const auto text = std::format(
+        "HTTP/1.1 {} {}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: "
+        "close\r\n\r\n{}",
+        static_cast<unsigned>(status), reason_or_unnamed(status), body.size(), body);
+    std::array parts{asio::buffer(std::string_view{text})};
+    request_complete_ = false;
+    (void)co_await write_all(parts);
+}
+
+asio::awaitable<void> Connection::close(Next how) {
+    std::error_code ignored;
+    if (how == Next::abort) {
+        // The end of the connection would pass for the end of the response, which a reset does not. Used only then:
+        // on macOS the reset can be lost when much is still in flight, leaving the client waiting.
+        socket_.set_option(asio::socket_base::linger{true, 0}, ignored);
+    } else if (socket_.is_open() && !read_error_) {
+        socket_.shutdown(tcp::socket::shutdown_send, ignored);
+        if (!request_complete_ && !idle_) {
+            set_deadline(linger_time);
+            do {
+                input_ = {};
+            } while (co_await more_input());
+        }
+    }
+    socket_.close(ignored);
+}
+
+void Connection::start_read() {
+    if (reading_ || read_error_ || !input_.empty()) {
+        return;
+    }
+    reading_ = true;
+    socket_.async_read_some(asio::buffer(buffer_), [self = shared_from_this()](std::error_code error, std::size_t n) {
+        self->reading_ = false;
+        self->read_error_ = error;
+        if (!error) {
+            self->input_ = std::string_view{self->buffer_.data(), n};
+            self->idle_ = false;
+        } else if (error != asio::error::operation_aborted && !self->timed_out_) {
+            self->client_left_ = true;
+            self->cancel_request(CancelCause::client_left);
+        }
+        self->read_done_.cancel();
+    });
+}
+
+asio::awaitable<Result> Connection::more_input() {
+    start_read();
+    while (reading_) {
+        (void)co_await read_done_.async_wait(checked);
+        if (reading_ && co_await is_cancelled()) {
+            co_return std::unexpected(cancelled());
+        }
+    }
+    if (read_error_) {
+        co_return std::unexpected(Error{.status = timed_out_ ? Status::request_timeout : Status::bad_request,
+                                        .message = "the client stopped sending",
+                                        .cause = read_error_});
+    }
+    co_return Result{};
+}
+
+Result Connection::parse_body() {
+    const auto [event, used] = parser_.parse(input_, body_);
+    input_ = sub(input_, used);
+    if (event == Http1Parser::Event::failed) {
+        return std::unexpected(Error{.status = parser_.error_status(), .message = "malformed request body"});
+    }
+    if (event == Http1Parser::Event::complete) {
+        request_complete_ = true;
+        start_read();
+    }
+    return {};
+}
+
+asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> parts) {
+    // A client that closed only its sending side, which looks the same as leaving, still gets its response.
+    if (!client_left_ && co_await is_cancelled()) {
+        co_return std::unexpected(cancelled());
+    }
+    while (asio::buffer_size(parts) > 0) {
+        set_deadline(server_->options.stall_timeout);
+        // Not cancelled with the handler, which would cut the response at an unknown byte.
+        auto [error, n] =
+            co_await socket_.async_write_some(parts, asio::bind_cancellation_slot(asio::cancellation_slot{}, checked));
+        clear_deadline();
+        if (error) {
+            co_return std::unexpected(Error{.message = "the client stopped receiving", .cause = error});
+        }
+        for (auto& part : parts) {
+            const auto taken = std::min(n, part.size());
+            part += taken;
+            n -= taken;
+        }
+    }
+    co_return Result{};
+}
+
+void Connection::set_deadline(std::chrono::steady_clock::duration limit) {
+    deadline_ = std::chrono::steady_clock::now() + limit;
+    // Moving a timer costs more than letting it wake early and look again.
+    if (!watching_ || watchdog_.expiry() > *deadline_) {
+        wait_for_deadline();
+    }
+}
+
+void Connection::wait_for_deadline() {
+    watching_ = true;
+    watchdog_.expires_at(*deadline_);
+    watchdog_.async_wait([self = shared_from_this()](std::error_code error) {
+        if (error) {
+            return;
+        }
+        self->watching_ = false;
+        if (!self->deadline_) {
+            return;
+        }
+        if (std::chrono::steady_clock::now() < *self->deadline_) {
+            self->wait_for_deadline();
+            return;
+        }
+        self->timed_out_ = true;
+        self->socket_.close(error);
+    });
+}
+
+void Connection::cancel_request(CancelCause cause) {
+    if (context_) {
+        context_->get().cancel(cause);
+        cancel_.emit(asio::cancellation_type::terminal);
+    }
+}
+
+void Connection::drain() {
+    if (idle_) {
+        std::error_code ignored;
+        socket_.close(ignored);
+    }
+}
+
+void Connection::stop() {
+    cancel_request(CancelCause::server_stopping);
+    std::error_code ignored;
+    socket_.close(ignored);
+}
+
+}  // namespace ki::detail

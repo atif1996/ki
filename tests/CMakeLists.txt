@@ -33,6 +33,17 @@ target_link_libraries(ki_integration_tests PRIVATE
 ki_target_warnings(ki_integration_tests)
 catch_discover_tests(ki_integration_tests DISCOVERY_MODE PRE_TEST)
 
+# server: a server on a loopback port, driven byte by byte.
+add_executable(ki_server_tests
+  integration/server.test.cpp
+  integration/server_limits.test.cpp
+  integration/server_load.test.cpp
+  integration/server_time.test.cpp)
+target_include_directories(ki_server_tests PRIVATE support)
+target_link_libraries(ki_server_tests PRIVATE ki::ki ki::test Catch2::Catch2WithMain)
+ki_target_warnings(ki_server_tests)
+catch_discover_tests(ki_server_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 120)
+
 # modules: the libraries used through import alone.
 if(KI_MODULES_ENABLED)
   add_executable(ki_module_tests modules/import.test.cpp)

@@ -7,6 +7,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -80,11 +82,12 @@ private:
     RequestHead head_{};
     std::string name_{};
     std::string value_{};
-    std::string* body_ = nullptr;
+    std::optional<std::reference_wrapper<std::string>> body_{};  // while parsing
     std::size_t header_bytes_ = 0;
     std::size_t header_count_ = 0;
     bool head_done_ = false;
     bool complete_ = false;
+    bool failed_ = false;
     Status error_status_ = Status::bad_request;
 };
 

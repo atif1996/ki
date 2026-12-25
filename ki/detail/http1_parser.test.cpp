@@ -137,8 +137,10 @@ TEST_CASE("a request with an ambiguous length is refused", "[REQ-KISERVE-008]") 
         "Content-Length: -5\r\n", "Content-Length: 0x5\r\n", "Content-Length: 99999999999999999999999\r\n",
         "Content-Length:\r\n", "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n",
         "Transfer-Encoding: chunked, identity\r\n", "Transfer-Encoding: xchunked\r\n", "Transfer-Encoding:\r\n",
-        "Transfer-Encoding : chunked\r\n", "Transfer-Encoding: \x0b" "chunked\r\n", "X: a\r\n folded\r\n",
-        "Content-Length: 5\r\n 6\r\n", " Content-Length: 5\r\n", "X: a\rContent-Length: 5\r\n",
+        "Transfer-Encoding : chunked\r\n",
+        "Transfer-Encoding: \x0b"
+        "chunked\r\n",
+        "X: a\r\n folded\r\n", "Content-Length: 5\r\n 6\r\n", " Content-Length: 5\r\n", "X: a\rContent-Length: 5\r\n",
         "X: a\nContent-Length: 5\r\n", "X\r\n");
     CAPTURE(headers);
     const auto status = refused(request("Host: x\r\n" + std::string{headers}, "hello"));
@@ -179,8 +181,9 @@ TEST_CASE("CONNECT is accepted in authority form", "[REQ-KISERVE-009]") {
 }
 
 TEST_CASE("nothing after a request to upgrade is read as HTTP", "[REQ-KISERVE-008]") {
-    const auto out = read_all(request("Host: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n", {}, "GET / HTTP/1.1") +
-                              request("Host: x\r\n", {}, "GET /admin HTTP/1.1"));
+    const auto out =
+        read_all(request("Host: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n", {}, "GET / HTTP/1.1") +
+                 request("Host: x\r\n", {}, "GET /admin HTTP/1.1"));
     REQUIRE(out.messages.size() == 1);
     REQUIRE_FALSE(out.messages[0].keep_alive);
 }

@@ -1,12 +1,14 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -56,8 +58,19 @@ private:
     std::uint64_t hash_;
 };
 
-// Context holds the typed values attached to one request. Reading a value with a key of a different type than
-// it was stored with reports it as absent; the value is never reinterpreted.
+// CancelCause is why a request's work was cancelled.
+enum class CancelCause : std::uint8_t {
+    client_left,      // nobody is waiting for the response
+    deadline_passed,  // the time allowed by the server or by ki::timeout ran out
+    server_stopping,  // Server::shutdown reached its deadline
+};
+
+// Context is a request's typed values, deadline and cancellation, as Go's context.Context. Reading a value with a
+// key of a different type than it was stored with reports it as absent; the value is never reinterpreted.
+//
+// Cancellation reaches whatever the handler is awaiting by itself, as asio::error::operation_aborted. Work that
+// does not await, such as a loop on another thread, checks a copy of stop_token(). Apart from that token, a
+// Context is used only from its request's coroutine.
 class Context {
 private:
     struct Holder {
@@ -141,8 +154,40 @@ public:
 
     [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
 
+    // deadline is when the request's work will be cancelled, if there is such a time.
+    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> deadline() const noexcept { return deadline_; }
+    // set_deadline only records the time; ki::timeout sets it and also cancels the work.
+    void set_deadline(std::optional<std::chrono::steady_clock::time_point> deadline) noexcept { deadline_ = deadline; }
+
+    // cause is why the work was cancelled, or empty while it may go on.
+    [[nodiscard]] std::optional<CancelCause> cause() const noexcept { return cause_; }
+
+    // stop_token is asked to stop when the work is cancelled. Copies may be used from any thread.
+    [[nodiscard]] std::stop_token stop_token() const {
+        if (!stop_.stop_possible()) {
+            stop_ = std::stop_source{};
+            if (cause_) {
+                stop_.request_stop();
+            }
+        }
+        return stop_.get_token();
+    }
+
+    // cancel records cause, unless there is one already, and asks stop tokens to stop. The server and ki::timeout
+    // call it along with cancelling what the handler awaits.
+    void cancel(CancelCause cause) {
+        if (!cause_) {
+            cause_ = cause;
+            stop_.request_stop();
+        }
+    }
+
 private:
     std::vector<Entry> entries_;
+    std::optional<std::chrono::steady_clock::time_point> deadline_{};
+    std::optional<CancelCause> cause_{};
+    // Without a state until a token is asked for, so most requests allocate none.
+    mutable std::stop_source stop_{std::nostopstate};
 };
 
 }  // namespace ki

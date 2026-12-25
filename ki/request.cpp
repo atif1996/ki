@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
+#include <memory>
 
 namespace ki {
 namespace {
@@ -79,6 +81,14 @@ std::expected<std::string, Error> media_type(std::string_view value) {
     }
 }
 
+// declared_length is the body's Content-Length, or 0 when there is none to go by.
+std::uint64_t declared_length(const Headers& headers) noexcept {
+    const auto text = headers.get("Content-Length").value_or("");
+    std::uint64_t length = 0;
+    const auto [end, error] = std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), length);
+    return error == std::errc{} ? length : 0;
+}
+
 }  // namespace
 
 Request::Request(std::string method, std::string target, Headers headers, std::unique_ptr<detail::BodySource> body)
@@ -132,7 +142,19 @@ asio::awaitable<std::expected<std::size_t, Error>> Request::read(std::span<std::
     if (!body_) {
         co_return std::size_t{0};
     }
-    co_return co_await body_->read(buffer);
+    const auto too_large =
+        std::unexpected(Error{.status = Status::content_too_large, .message = "request body too large"});
+    if (body_read_ == 0 && declared_length(headers_) > body_limit_) {
+        co_return too_large;
+    }
+    auto n = co_await body_->read(buffer);
+    if (n) {
+        body_read_ += *n;
+        if (body_read_ > body_limit_) {
+            co_return too_large;
+        }
+    }
+    co_return n;
 }
 
 asio::awaitable<std::expected<std::string, Error>> Request::read_all(std::size_t limit) {
