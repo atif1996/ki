@@ -508,6 +508,10 @@ asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> part
         auto [error, n] =
             co_await socket_.async_write_some(parts, asio::bind_cancellation_slot(asio::cancellation_slot{}, checked));
         clear_deadline();
+        if (error && context_ && context_->get().cause()) {
+            // On Windows, closing the socket ends the send as if the client had reset the connection.
+            co_return std::unexpected(cancelled());
+        }
         if (error) {
             co_return std::unexpected(Error{.message = "the client stopped receiving", .cause = error});
         }
