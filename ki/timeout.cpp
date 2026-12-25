@@ -2,6 +2,7 @@
 
 #include <ki/detail/cancellable.hpp>
 
+#include <asio/post.hpp>
 #include <asio/steady_timer.hpp>
 
 #include <algorithm>
@@ -39,13 +40,26 @@ Middleware timeout(std::chrono::steady_clock::duration limit) {
                 }
             });
             // The handler runs on its own signal, so a cancellation from outside is passed on.
-            auto outside = (co_await asio::this_coro::cancellation_state).slot();
+            const auto cancellation = co_await asio::this_coro::cancellation_state;
+            auto outside = cancellation.slot();
             if (outside.is_connected()) {
                 outside.assign([state](asio::cancellation_type type) { state->signal.emit(type); });
             }
 
+            const Handler inner = [&next, state, already = cancellation.cancelled()](
+                                      Request& request, Response& response) -> asio::awaitable<Result> {
+                if (already != asio::cancellation_type::none) {
+                    // Posted, so that it finds the handler at its first wait.
+                    asio::post(co_await asio::this_coro::executor, [state, already] {
+                        if (state->running) {
+                            state->signal.emit(already);
+                        }
+                    });
+                }
+                co_return co_await next(request, response);
+            };
             context.set_deadline(deadline);
-            auto ended = co_await detail::run_cancellable(next, req, res, state->signal);
+            auto ended = co_await detail::run_cancellable(inner, req, res, state->signal);
             state->running = false;
             context.set_deadline(outer);
             if (outside.is_connected()) {
