@@ -162,6 +162,8 @@ TEST_CASE("files can be served behind a prefix, a mount or nothing", "[REQ-KISER
     REQUIRE(fetch(files, "/") == "<h1>home</h1>");
     REQUIRE(fetch(ki::strip_prefix("/a/b", files), "/a/b/docs/index.html") == "docs");
     REQUIRE(fetch(ki::strip_prefix("/a/b", files), "/a/b") == "<h1>home</h1>");
+    REQUIRE(fetch(ki::strip_prefix("/a/b/", files), "/a/b/docs/index.html") == "docs");
+    REQUIRE(fetch(ki::strip_prefix("/a/b/", files), "/a/b/") == "<h1>home</h1>");
     ki::Router router;
     router.subtree("/a/", ki::strip_prefix("/a/b", files));
     router.mount("/mounted", files);

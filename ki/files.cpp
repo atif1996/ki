@@ -303,7 +303,10 @@ Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor
         std::string routed = route.rest_path;
         if (!route.active) {
             routed = route.route_path.empty() ? detail::routing_path(req.raw_path()) : route.route_path;
-            routed.erase(0, 1);
+            // strip_prefix leaves no slash when its prefix ends in one.
+            if (routed.starts_with('/')) {
+                routed.erase(0, 1);
+            }
         }
         const bool names_folder = routed.empty() || routed.ends_with('/');
         if (names_folder && !routed.empty()) {
