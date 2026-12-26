@@ -55,13 +55,15 @@ public:
     [[nodiscard]] const Headers& headers() const noexcept { return headers_; }
 
     // set_headers sets each name and value of a braced list or a map, or none of them if one is invalid. They replace
-    // the values that their names had before. For a header with several values, such as Set-Cookie, pass them all in
-    // one std::multimap or std::vector of pairs, with those from headers() that should stay.
+    // the values that their names had before, except that Set-Cookie adds to them, since each one is another cookie.
+    // For any other header with several values, pass them all in one std::multimap or std::vector of pairs.
     template <class Fields = std::initializer_list<std::pair<std::string_view, std::string_view>>>
     [[nodiscard]] Result set_headers(const Fields& fields) {
         auto changed = headers_;
         for (const auto& [name, value] : fields) {
-            changed.remove(name);
+            if (!is_set_cookie(name)) {
+                changed.remove(name);
+            }
         }
         for (const auto& [name, value] : fields) {
             if (auto added = changed.add(name, value); !added) {
@@ -90,6 +92,7 @@ private:
     friend class BodyWriter;
     asio::awaitable<Result> write(std::span<const std::byte> data);
     asio::awaitable<Result> flush();
+    [[nodiscard]] KI_EXPORT static bool is_set_cookie(std::string_view name) noexcept;
     [[nodiscard]] KI_EXPORT Result replace_headers(Headers headers);
     [[nodiscard]] Result require_pending(std::string_view action) const;
     asio::awaitable<Result> send_head();

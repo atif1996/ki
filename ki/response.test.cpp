@@ -97,17 +97,32 @@ TEST_CASE("set_headers sends every value of a repeated name, in place of the ear
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run(
         [](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.set_headers({{"Set-Cookie", "old=1"}, {"X-Kept", "yes"}}));
+            REQUIRE(res.set_headers({{"Vary", "Cookie"}, {"Link", "</old>"}, {"X-Kept", "yes"}}));
             REQUIRE(res.set_headers(
-                std::vector<std::pair<std::string, std::string>>{{"Vary", "Origin"}, {"Vary", "Accept"}}));
-            co_return res.set_headers(std::multimap<std::string, std::string>{
-                {"Set-Cookie", "a=1"}, {"set-cookie", "b=2"}, {"Set-Cookie", "c=3"}});
+                std::vector<std::pair<std::string, std::string>>{{"vary", "Origin"}, {"Vary", "Accept"}}));
+            co_return res.set_headers(std::multimap<std::string, std::string>{{"Link", "</b>"}, {"Link", "</a>"}});
         },
         request);
     REQUIRE(out.result);
-    REQUIRE(out.headers.get_all("Set-Cookie") == std::vector<std::string_view>{"a=1", "c=3", "b=2"});
     REQUIRE(out.headers.get_all("Vary") == std::vector<std::string_view>{"Origin", "Accept"});
+    REQUIRE(out.headers.get_all("Link") == std::vector<std::string_view>{"</b>", "</a>"});
     REQUIRE(out.headers.get("X-Kept") == "yes");
+}
+
+TEST_CASE("cookies set by middleware and by the handler are all sent", "[REQ-KISERVE-037]") {
+    const ki::Middleware session = [](ki::Handler next) -> ki::Handler {
+        return [next = std::move(next)](Request& req, Response& res) -> asio::awaitable<Result> {
+            REQUIRE(res.set_headers({{"Set-Cookie", "session=1"}}));
+            co_return co_await next(req, res);
+        };
+    };
+    auto request = ki::test::make_request("GET", "/");
+    auto out = Recorder::run(session([](Request&, Response& res) -> asio::awaitable<Result> {
+                                 co_return res.set_headers({{"set-cookie", "theme=dark"}, {"Set-Cookie", "lang=en"}});
+                             }),
+                             request);
+    REQUIRE(out.result);
+    REQUIRE(out.headers.get_all("Set-Cookie") == std::vector<std::string_view>{"session=1", "theme=dark", "lang=en"});
 }
 
 TEST_CASE("a response without a body can state a content type", "[REQ-KISERVE-033]") {

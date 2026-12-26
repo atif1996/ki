@@ -118,9 +118,9 @@ asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
 sent, use `req.has_content_type(ki::mime::json)`, which ignores case and parameters such as `charset`. It is only what
 the client claims, so check the body too.
 
-For a body in parts, keep the writer. Set any other headers first with `res.set_headers`, which takes a list or a
-`std::map`, or for a header with several values, such as `Set-Cookie`, a `std::multimap` or a `std::vector` of
-pairs. It replaces the values that middleware set for the same names:
+For a body in parts, keep the writer. Set any other headers first with `res.set_headers`, which takes a list, a
+`std::map`, or a `std::multimap` or `std::vector` of pairs for a header with several values. It replaces the values set
+before for the same names, except for `Set-Cookie`, where each one is another cookie:
 
 ```cpp
 asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {

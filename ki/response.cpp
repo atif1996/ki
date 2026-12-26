@@ -1,5 +1,6 @@
 #include <ki/response.hpp>
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -20,6 +21,12 @@ Result Response::remove_header(std::string_view name) {
     }
     headers_.remove(name);
     return {};
+}
+
+bool Response::is_set_cookie(std::string_view name) noexcept {
+    return std::ranges::equal(name, std::string_view{"set-cookie"}, [](char c, char lower) {
+        return c == lower || (c >= 'A' && c <= 'Z' && c - 'A' + 'a' == lower);
+    });
 }
 
 Result Response::replace_headers(Headers headers) {
