@@ -16,11 +16,15 @@
 
 #include <chrono>
 #include <csignal>
+#include <cstddef>
 #include <cstdio>
+#include <optional>
 #include <print>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -47,18 +51,73 @@ asio::awaitable<ki::Result> greet(ki::Request& req, ki::Response& res) {
 }
 // --- README example ends ---
 
-// --- README response example begins ---
-asio::awaitable<ki::Result> create_user(ki::Request& req, ki::Response& res) {
-    const auto name = co_await req.read_all(100);
-    if (!name) {
-        co_return std::unexpected(name.error());
+struct Study {
+    std::string name;
+};
+
+// Stands for a JSON library: it knows only {"name":"..."}.
+std::optional<Study> parse_study(std::string_view json) {
+    constexpr std::string_view begin = R"({"name":")";
+    constexpr std::string_view end = R"("})";
+    if (json.size() < begin.size() + end.size() || !json.starts_with(begin) || !json.ends_with(end)) {
+        return std::nullopt;
     }
-    if (*name == "ada") {
-        co_return std::unexpected(ki::Error{ki::Status::conflict, "that name is taken"});
-    }
-    co_return co_await res.send(ki::Status::created, ki::mime::json, R"({"id":43})");
+    json.remove_prefix(begin.size());
+    json.remove_suffix(end.size());
+    return Study{std::string{json}};
 }
-// --- README response example ends ---
+
+std::string to_json(const Study& study) { return R"({"id":1,"name":")" + study.name + R"("})"; }
+
+std::vector<std::string> saved;
+
+void save(std::string_view name) { saved.emplace_back(name); }
+
+// --- README request examples begin ---
+asio::awaitable<ki::Result> create_study(ki::Request& req, ki::Response& res) {
+    if (!req.has_content_type(ki::mime::json)) {
+        co_return std::unexpected(ki::Error{ki::Status::unsupported_media_type, "send application/json"});
+    }
+    const auto body = co_await req.read_all(std::size_t{1} << 20U);
+    if (!body) {
+        co_return std::unexpected(body.error());  // 413 if it is too large
+    }
+    const auto study = parse_study(*body);  // your JSON library
+    if (!study) {
+        co_return std::unexpected(ki::Error{ki::Status::bad_request, "invalid JSON"});
+    }
+    co_return co_await res.send(ki::Status::created, ki::mime::json, to_json(*study));
+}
+
+asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
+    if (!req.has_content_type(ki::mime::form)) {
+        co_return std::unexpected(ki::Error{ki::Status::unsupported_media_type, "send a URL-encoded form"});
+    }
+    const auto sent = co_await req.read_form();
+    if (sent.error) {
+        co_return std::unexpected(*sent.error);
+    }
+    const auto name = sent.post_form.get("name");
+    if (!name || name->empty()) {
+        co_return std::unexpected(ki::Error{ki::Status::unprocessable_content, "name is required"});
+    }
+    save(*name);
+    co_return co_await ki::redirect(req, res, "/welcome", ki::Status::see_other);
+}
+// --- README request examples end ---
+
+ki::test::Recorded post(const ki::Handler& handler, std::string_view content_type, std::string body) {
+    ki::Headers headers;
+    REQUIRE(headers.set("Content-Type", content_type));
+    auto request = ki::test::make_request("POST", "/", std::move(headers), std::move(body));
+    return ki::test::Recorder::run(handler, request);
+}
+
+ki::Status refusal(const ki::test::Recorded& out) {
+    REQUIRE_FALSE(out.result);
+    REQUIRE(out.head_writes == 1);
+    return out.result.error().status;
+}
 
 std::string slow_query() { return "report"; }
 
@@ -127,15 +186,32 @@ TEST_CASE("README: value_or and with") {
     REQUIRE(seen == "lin");
 }
 
-TEST_CASE("README: send answers with a status, content type and body", "[REQ-KISERVE-034]") {
-    auto request = ki::test::make_request("POST", "/users", {}, "grace");
-    const auto out = ki::test::Recorder::run(create_user, request);
+TEST_CASE("README: a handler takes JSON and answers with JSON", "[REQ-KISERVE-034][REQ-KISERVE-035]") {
+    const auto out = post(create_study, "application/json; charset=utf-8", R"({"name":"chest"})");
+    REQUIRE(out.result);
     REQUIRE(out.status == ki::Status::created);
     REQUIRE(out.headers.get("Content-Type") == "application/json");
-    REQUIRE(out.body == R"({"id":43})");
+    REQUIRE(out.body == R"({"id":1,"name":"chest"})");
 
-    auto taken = ki::test::make_request("POST", "/users", {}, "ada");
-    REQUIRE(ki::test::Recorder::run(create_user, taken).result.error().status == ki::Status::conflict);
+    REQUIRE(refusal(post(create_study, "application/json", "{oops")) == ki::Status::bad_request);
+    REQUIRE(refusal(post(create_study, "text/plain", R"({"name":"chest"})")) == ki::Status::unsupported_media_type);
+    REQUIRE(refusal(post(create_study, "application/json", std::string((std::size_t{1} << 20U) + 1, ' '))) ==
+            ki::Status::content_too_large);
+}
+
+TEST_CASE("README: a handler takes a form and redirects", "[REQ-KISERVE-035]") {
+    constexpr std::string_view form = "application/x-www-form-urlencoded";
+    saved.clear();
+    const auto out = post(sign_up, form, "name=Ada+Lovelace");
+    REQUIRE(out.result);
+    REQUIRE(out.status == ki::Status::see_other);
+    REQUIRE(out.headers.get("Location") == "/welcome");
+    REQUIRE(saved == std::vector<std::string>{"Ada Lovelace"});
+
+    REQUIRE(refusal(post(sign_up, form, "x=1")) == ki::Status::unprocessable_content);
+    REQUIRE(refusal(post(sign_up, form, "name=%zz")) == ki::Status::bad_request);
+    REQUIRE(refusal(post(sign_up, "multipart/form-data; boundary=b", "--b--")) == ki::Status::unsupported_media_type);
+    REQUIRE(saved.size() == 1);
 }
 
 TEST_CASE("README: the server answers until it is told to stop") {

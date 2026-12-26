@@ -70,20 +70,49 @@ int serve(asio::ip::port_type port) {
 ### Responses and errors
 
 `res.send` answers with a status, a content type and a body. Returning a `ki::Error` answers with its status and its
-message as plain text:
+message as plain text.
+
+A handler that takes JSON and answers with JSON. ki has no JSON parser yet, so `parse_study` and `to_json` stand for
+your JSON library:
 
 ```cpp
-asio::awaitable<ki::Result> create_user(ki::Request& req, ki::Response& res) {
-    const auto name = co_await req.read_all(100);
-    if (!name) {
-        co_return std::unexpected(name.error());
+asio::awaitable<ki::Result> create_study(ki::Request& req, ki::Response& res) {
+    if (!req.has_content_type(ki::mime::json)) {
+        co_return std::unexpected(ki::Error{ki::Status::unsupported_media_type, "send application/json"});
     }
-    if (*name == "ada") {
-        co_return std::unexpected(ki::Error{ki::Status::conflict, "that name is taken"});
+    const auto body = co_await req.read_all(std::size_t{1} << 20U);
+    if (!body) {
+        co_return std::unexpected(body.error());  // 413 if it is too large
     }
-    co_return co_await res.send(ki::Status::created, ki::mime::json, R"({"id":43})");
+    const auto study = parse_study(*body);  // your JSON library
+    if (!study) {
+        co_return std::unexpected(ki::Error{ki::Status::bad_request, "invalid JSON"});
+    }
+    co_return co_await res.send(ki::Status::created, ki::mime::json, to_json(*study));
 }
 ```
+
+A handler for a form that a browser posts. The redirect keeps a page refresh from submitting the form again:
+
+```cpp
+asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
+    if (!req.has_content_type(ki::mime::form)) {
+        co_return std::unexpected(ki::Error{ki::Status::unsupported_media_type, "send a URL-encoded form"});
+    }
+    const auto sent = co_await req.read_form();
+    if (sent.error) {
+        co_return std::unexpected(*sent.error);
+    }
+    const auto name = sent.post_form.get("name");
+    if (!name || name->empty()) {
+        co_return std::unexpected(ki::Error{ki::Status::unprocessable_content, "name is required"});
+    }
+    save(*name);
+    co_return co_await ki::redirect(req, res, "/welcome", ki::Status::see_other);
+}
+```
+
+`read_form` reads URL-encoded forms. It does not read `multipart/form-data`, which browsers use to upload files.
 
 `ki::mime` names common content types; for any other, write `ki::ContentType{"application/zip"}`. To check what a client
 sent, use `req.has_content_type(ki::mime::json)`, which ignores case and parameters such as `charset`. It is only what
