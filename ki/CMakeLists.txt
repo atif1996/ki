@@ -33,6 +33,7 @@ ki_add_library(ki
     handler.hpp
     headers.hpp
     ki.hpp
+    mime.hpp
     query.hpp
     redirect.hpp
     request.hpp

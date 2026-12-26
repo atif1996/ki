@@ -9,6 +9,7 @@
 #include <ki/files.hpp>
 #include <ki/handler.hpp>
 #include <ki/headers.hpp>
+#include <ki/mime.hpp>
 #include <ki/query.hpp>
 #include <ki/redirect.hpp>
 #include <ki/request.hpp>

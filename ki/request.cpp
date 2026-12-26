@@ -138,6 +138,16 @@ const QueryValues& Request::query() const { return parsed_query().values; }
 
 const std::optional<Error>& Request::query_error() const { return parsed_query().error; }
 
+bool Request::has_content_type(ContentType type) const {
+    const auto sent = headers_.get("Content-Type");
+    if (!sent) {
+        return false;
+    }
+    const auto actual = media_type(*sent);
+    const auto wanted = media_type(type);
+    return actual && wanted && *actual == *wanted;
+}
+
 asio::awaitable<std::expected<std::size_t, Error>> Request::read(std::span<std::byte> buffer) {
     if (!body_) {
         co_return std::size_t{0};
@@ -191,7 +201,7 @@ asio::awaitable<ParsedForm> Request::read_form(FormOptions options) {
             auto type = media_type(*content_type);
             if (!type) {
                 record(std::move(type.error()));
-            } else if (*type == "application/x-www-form-urlencoded") {
+            } else if (*type == std::string_view{mime::form}) {
                 auto body = co_await read_all(options.max_body);
                 if (!body) {
                     record(std::move(body.error()));

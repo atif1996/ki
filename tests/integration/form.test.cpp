@@ -7,6 +7,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -92,4 +93,26 @@ TEST_CASE("a form body over the limit is rejected") {
 
 TEST_CASE("the content type is matched case-insensitively") {
     REQUIRE(form("POST", "/", "k=v", "Application/X-WWW-Form-URLEncoded").form.get("k") == "v");
+}
+
+TEST_CASE("has_content_type compares the type and nothing else", "[REQ-KISERVE-035]") {
+    const auto sent = [](std::string_view content_type) {
+        ki::Headers headers;
+        REQUIRE(headers.set("Content-Type", content_type));
+        return ki::test::make_request("POST", "/", std::move(headers), "{}");
+    };
+    for (const auto* same : {"application/json", "Application/JSON", "application/json; charset=utf-8"}) {
+        INFO(same);
+        REQUIRE(sent(same).has_content_type(ki::mime::json));
+    }
+    for (const auto* other : {"application/vnd.acme+json", "application/jsonp", "image/png", "json", "", "/",
+                              "application/json; charset", "application/json, text/html"}) {
+        INFO(other);
+        REQUIRE_FALSE(sent(other).has_content_type(ki::mime::json));
+    }
+    REQUIRE(sent("text/plain").has_content_type(ki::mime::text));
+    REQUIRE(sent(R"(multipart/related; type="application/dicom"; boundary=a8f3)")
+                .has_content_type(ki::ContentType{"multipart/related"}));
+    REQUIRE_FALSE(ki::test::make_request("POST", "/", {}, "{}").has_content_type(ki::mime::json));
+    REQUIRE_FALSE(sent("json").has_content_type(ki::ContentType{"json"}));
 }

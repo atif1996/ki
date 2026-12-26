@@ -57,6 +57,13 @@ content type is not a valid header value, the call shall fail and send nothing.
 
 **Verification:** test.
 
+### REQ-KISERVE-035 — Content type of a request
+
+A handler shall be able to check whether a request's body is declared to be of a given content type. Case and
+parameters shall not matter. A missing or malformed declaration shall match no type.
+
+**Verification:** test.
+
 ### REQ-KISERVE-005 — 100 Continue
 
 ki shall send `100 Continue`, to a client that waits for it, only when the handler first reads the body.

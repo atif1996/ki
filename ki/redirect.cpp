@@ -118,7 +118,7 @@ asio::awaitable<Result> redirect(Request& req, Response& res, std::string_view u
         co_return location;
     }
     if (!had_content_type && (req.method() == "GET" || req.method() == "HEAD")) {
-        (void)res.set_header("Content-Type", "text/html; charset=utf-8");
+        (void)res.set_header("Content-Type", mime::html);
     }
     if (auto written = res.write_header(status); !written) {
         co_return written;

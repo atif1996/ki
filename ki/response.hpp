@@ -3,6 +3,7 @@
 #include <ki/error.hpp>
 #include <ki/export.hpp>
 #include <ki/headers.hpp>
+#include <ki/mime.hpp>
 #include <ki/status.hpp>
 #include <ki/transport.hpp>
 
@@ -49,9 +50,9 @@ public:
 
     // text writes body, as text/plain if no content type was chosen.
     KI_EXPORT asio::awaitable<Result> text(std::string_view body);
-    // send writes a whole response: status, content_type and body. It fails and changes nothing if the headers were
-    // sent or content_type is not a valid header value.
-    KI_EXPORT asio::awaitable<Result> send(Status status, std::string_view content_type, std::string_view body);
+    // send writes a whole response. It fails and changes nothing if the headers were sent or type is not a valid header
+    // value.
+    KI_EXPORT asio::awaitable<Result> send(Status status, ContentType type, std::string_view body);
 
 private:
     [[nodiscard]] Result require_pending(std::string_view action) const;

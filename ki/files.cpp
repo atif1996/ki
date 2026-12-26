@@ -30,27 +30,13 @@ constexpr std::size_t part_size = std::size_t{256} << 10U;
 
 using Type = std::pair<std::string_view, std::string_view>;
 constexpr std::array types{
-    Type{".css", "text/css; charset=utf-8"},
-    Type{".csv", "text/csv; charset=utf-8"},
-    Type{".gif", "image/gif"},
-    Type{".htm", "text/html; charset=utf-8"},
-    Type{".html", "text/html; charset=utf-8"},
-    Type{".ico", "image/x-icon"},
-    Type{".jpeg", "image/jpeg"},
-    Type{".jpg", "image/jpeg"},
-    Type{".js", "text/javascript; charset=utf-8"},
-    Type{".json", "application/json"},
-    Type{".map", "application/json"},
-    Type{".md", "text/markdown; charset=utf-8"},
-    Type{".mjs", "text/javascript; charset=utf-8"},
-    Type{".pdf", "application/pdf"},
-    Type{".png", "image/png"},
-    Type{".svg", "image/svg+xml"},
-    Type{".txt", "text/plain; charset=utf-8"},
-    Type{".wasm", "application/wasm"},
-    Type{".webp", "image/webp"},
-    Type{".woff2", "font/woff2"},
-    Type{".xml", "text/xml; charset=utf-8"},
+    Type{".css", mime::css},         Type{".csv", mime::csv},      Type{".gif", "image/gif"},
+    Type{".htm", mime::html},        Type{".html", mime::html},    Type{".ico", "image/x-icon"},
+    Type{".jpeg", mime::jpeg},       Type{".jpg", mime::jpeg},     Type{".js", mime::javascript},
+    Type{".json", mime::json},       Type{".map", mime::json},     Type{".md", "text/markdown; charset=utf-8"},
+    Type{".mjs", mime::javascript},  Type{".pdf", mime::pdf},      Type{".png", mime::png},
+    Type{".svg", mime::svg},         Type{".txt", mime::text},     Type{".wasm", "application/wasm"},
+    Type{".webp", "image/webp"},     Type{".woff2", "font/woff2"}, Type{".xml", "text/xml; charset=utf-8"},
     Type{".zip", "application/zip"},
 };
 
@@ -284,14 +270,14 @@ asio::awaitable<Result> send_file(Request& req, Response& res, std::filesystem::
     if (!file) {
         co_return std::unexpected(not_found());
     }
-    const auto type = options.content_type.empty() ? type_of(path).value_or("application/octet-stream")
-                                                   : std::string_view{options.content_type};
+    const auto type =
+        options.content_type.empty() ? type_of(path).value_or(mime::binary) : std::string_view{options.content_type};
     co_return co_await send(req, res, std::move(file), std::move(executor), options, type);
 }
 
 Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor, FileOptions options) {
     if (options.content_type.empty()) {
-        options.content_type = "application/octet-stream";
+        options.content_type = mime::binary;
     }
     return [folder = std::move(folder), executor = std::move(executor), options = std::move(options)](
                Request& req, Response& res) -> asio::awaitable<Result> {

@@ -10,6 +10,7 @@ export module ki;
 
 export namespace ki {
 using ki::chain;
+using ki::ContentType;
 using ki::Context;
 using ki::ContextKey;
 using ki::Error;
@@ -40,6 +41,23 @@ using ki::version;
 using ki::walk;
 using ki::WalkFn;
 }  // namespace ki
+
+export namespace ki::mime {
+using ki::mime::binary;
+using ki::mime::css;
+using ki::mime::csv;
+using ki::mime::dicom;
+using ki::mime::dicom_json;
+using ki::mime::form;
+using ki::mime::html;
+using ki::mime::javascript;
+using ki::mime::jpeg;
+using ki::mime::json;
+using ki::mime::pdf;
+using ki::mime::png;
+using ki::mime::svg;
+using ki::mime::text;
+}  // namespace ki::mime
 
 export namespace ki::url {
 using ki::url::Component;

@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -234,7 +235,7 @@ TEST_CASE("send writes the status, content type and body", "[REQ-KISERVE-034]") 
     auto request = ki::test::make_request("POST", "/");
     auto out = Recorder::run(
         [](Request&, Response& res) -> asio::awaitable<Result> {
-            co_return co_await res.send(Status::created, "application/json", R"({"id":7})");
+            co_return co_await res.send(Status::created, ki::mime::json, R"({"id":7})");
         },
         request);
     REQUIRE(out.result);
@@ -243,6 +244,10 @@ TEST_CASE("send writes the status, content type and body", "[REQ-KISERVE-034]") 
     REQUIRE(out.body == R"({"id":7})");
     REQUIRE(out.head_writes == 1);
 }
+
+// A body passed as the content type must not compile.
+static_assert(!std::is_convertible_v<std::string_view, ki::ContentType>);
+static_assert(!std::is_convertible_v<const char*, ki::ContentType>);
 
 TEST_CASE("send that cannot set its headers changes nothing", "[REQ-KISERVE-034]") {
     auto request = ki::test::make_request("POST", "/");
@@ -253,7 +258,8 @@ TEST_CASE("send that cannot set its headers changes nothing", "[REQ-KISERVE-034]
             if (late) {
                 REQUIRE(res.write_header(Status::accepted));
             }
-            sent = co_await res.send(Status::created, late ? "text/html" : "text/html\r\nX-Evil: 1", "body");
+            sent = co_await res.send(Status::created, ki::ContentType{late ? "text/html" : "text/html\r\nX-Evil: 1"},
+                                     "body");
             co_return Result{};
         },
         request);

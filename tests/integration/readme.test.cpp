@@ -56,7 +56,7 @@ asio::awaitable<ki::Result> create_user(ki::Request& req, ki::Response& res) {
     if (*name == "ada") {
         co_return std::unexpected(ki::Error{ki::Status::conflict, "that name is taken"});
     }
-    co_return co_await res.send(ki::Status::created, "application/json", R"({"id":43})");
+    co_return co_await res.send(ki::Status::created, ki::mime::json, R"({"id":43})");
 }
 // --- README response example ends ---
 

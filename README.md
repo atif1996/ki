@@ -81,9 +81,13 @@ asio::awaitable<ki::Result> create_user(ki::Request& req, ki::Response& res) {
     if (*name == "ada") {
         co_return std::unexpected(ki::Error{ki::Status::conflict, "that name is taken"});
     }
-    co_return co_await res.send(ki::Status::created, "application/json", R"({"id":43})");
+    co_return co_await res.send(ki::Status::created, ki::mime::json, R"({"id":43})");
 }
 ```
+
+`ki::mime` names common content types; for any other, write `ki::ContentType{"application/zip"}`. To check what a client
+sent, use `req.has_content_type(ki::mime::json)`, which ignores case and parameters such as `charset`. It is only what
+the client claims, so check the body too.
 
 For a body in parts, set headers with `res.set_header`, then the status with `res.write_header`, then call `res.write`.
 A body sent by `res.write` with no `Content-Type` goes out as `application/octet-stream` with `nosniff`. Go would guess

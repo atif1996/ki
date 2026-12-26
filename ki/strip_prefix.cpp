@@ -16,7 +16,7 @@ Handler strip_prefix(std::string_view prefix, Handler next) {
         auto& context = req.route();
         const std::string path = context.route_path.empty() ? detail::routing_path(req.raw_path()) : context.route_path;
         if (!path.starts_with(prefix)) {
-            (void)res.set_header("Content-Type", "text/plain; charset=utf-8");
+            (void)res.set_header("Content-Type", mime::text);
             (void)res.set_header("X-Content-Type-Options", "nosniff");
             (void)res.write_header(Status::not_found);
             co_return co_await res.write("404 page not found\n");

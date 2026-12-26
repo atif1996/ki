@@ -4,6 +4,7 @@
 #include <ki/error.hpp>
 #include <ki/export.hpp>
 #include <ki/headers.hpp>
+#include <ki/mime.hpp>
 #include <ki/query.hpp>
 #include <ki/route_context.hpp>
 #include <ki/transport.hpp>
@@ -77,6 +78,9 @@ public:
 
     [[nodiscard]] Headers& headers() noexcept { return headers_; }
     [[nodiscard]] const Headers& headers() const noexcept { return headers_; }
+    // has_content_type reports whether the client says its body is of this type. Case and parameters, such as charset,
+    // do not count. A missing or malformed Content-Type is of no type.
+    [[nodiscard]] KI_EXPORT bool has_content_type(ContentType type) const;
 
     [[nodiscard]] Context& context() noexcept { return context_; }
     [[nodiscard]] const Context& context() const noexcept { return context_; }

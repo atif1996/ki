@@ -48,7 +48,7 @@ Result Response::write_header(Status status) {
 void Response::set_default_type() {
     const bool has_body = status_ != Status::no_content && status_ != Status::not_modified;
     if (!head_sent_ && has_body && !headers_.contains("Content-Type")) {
-        (void)headers_.set("Content-Type", "application/octet-stream");
+        (void)headers_.set("Content-Type", mime::binary);
         (void)headers_.set("X-Content-Type-Options", "nosniff");
     }
 }
@@ -107,15 +107,15 @@ asio::awaitable<Result> Response::finish() {
 
 asio::awaitable<Result> Response::text(std::string_view body) {
     if (!head_sent_ && !headers_.contains("Content-Type")) {
-        if (auto set = headers_.set("Content-Type", "text/plain; charset=utf-8"); !set) {
+        if (auto set = headers_.set("Content-Type", mime::text); !set) {
             co_return set;
         }
     }
     co_return co_await write(body);
 }
 
-asio::awaitable<Result> Response::send(Status status, std::string_view content_type, std::string_view body) {
-    if (auto set = set_header("Content-Type", content_type); !set) {
+asio::awaitable<Result> Response::send(Status status, ContentType type, std::string_view body) {
+    if (auto set = set_header("Content-Type", type); !set) {
         co_return set;
     }
     if (auto written = write_header(status); !written) {
