@@ -93,6 +93,23 @@ TEST_CASE("set_headers sets every header or none", "[REQ-KISERVE-036]") {
     REQUIRE_FALSE(out.headers.contains("X-Evil"));
 }
 
+TEST_CASE("set_headers sends every value of a repeated name, in place of the earlier ones", "[REQ-KISERVE-036]") {
+    auto request = ki::test::make_request("GET", "/");
+    auto out = Recorder::run(
+        [](Request&, Response& res) -> asio::awaitable<Result> {
+            REQUIRE(res.set_headers({{"Set-Cookie", "old=1"}, {"X-Kept", "yes"}}));
+            REQUIRE(res.set_headers(
+                std::vector<std::pair<std::string, std::string>>{{"Vary", "Origin"}, {"Vary", "Accept"}}));
+            co_return res.set_headers(std::multimap<std::string, std::string>{
+                {"Set-Cookie", "a=1"}, {"set-cookie", "b=2"}, {"Set-Cookie", "c=3"}});
+        },
+        request);
+    REQUIRE(out.result);
+    REQUIRE(out.headers.get_all("Set-Cookie") == std::vector<std::string_view>{"a=1", "c=3", "b=2"});
+    REQUIRE(out.headers.get_all("Vary") == std::vector<std::string_view>{"Origin", "Accept"});
+    REQUIRE(out.headers.get("X-Kept") == "yes");
+}
+
 TEST_CASE("a response without a body can state a content type", "[REQ-KISERVE-033]") {
     auto request = ki::test::make_request("HEAD", "/");
     auto out = Recorder::run(

@@ -14,13 +14,6 @@ Result Response::require_pending(std::string_view action) const {
     return {};
 }
 
-Result Response::add_header(std::string_view name, std::string_view value) {
-    if (auto pending = require_pending("add_header"); !pending) {
-        return pending;
-    }
-    return headers_.add(name, value);
-}
-
 Result Response::remove_header(std::string_view name) {
     if (auto pending = require_pending("remove_header"); !pending) {
         return pending;

@@ -386,9 +386,7 @@ asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, co
     bool sent = false;
     Response response{std::make_unique<Writer>(*this, head.method == "HEAD", keep_alive, sent)};
     // Headers from middleware still apply, but not those that described the response being replaced.
-    for (const auto& [name, value] : prepared) {
-        (void)response.add_header(name, value);
-    }
+    (void)response.set_headers(prepared);
     for (const auto* name : {"Content-Length", "Content-Encoding", "Content-Range", "Accept-Ranges", "ETag",
                              "Last-Modified", "Cache-Control"}) {
         (void)response.remove_header(name);

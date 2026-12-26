@@ -119,7 +119,8 @@ sent, use `req.has_content_type(ki::mime::json)`, which ignores case and paramet
 the client claims, so check the body too.
 
 For a body in parts, keep the writer. Set any other headers first with `res.set_headers`, which takes a list or a
-`std::map`:
+`std::map`, or for a header with several values, such as `Set-Cookie`, a `std::multimap` or a `std::vector` of
+pairs. It replaces the values that middleware set for the same names:
 
 ```cpp
 asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {

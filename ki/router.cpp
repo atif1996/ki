@@ -68,9 +68,11 @@ asio::awaitable<Result> default_not_found(Request&, Response& res) {
 
 Handler default_method_not_allowed(std::vector<std::string> allowed) {
     return [allowed = std::move(allowed)](Request&, Response& res) -> asio::awaitable<Result> {
+        std::vector<std::pair<std::string_view, std::string_view>> fields;
         for (const auto& method : allowed) {
-            (void)res.add_header("Allow", method);
+            fields.emplace_back("Allow", method);
         }
+        (void)res.set_headers(fields);
         (void)res.write_header(Status::method_not_allowed);
         co_return Result{};
     };
