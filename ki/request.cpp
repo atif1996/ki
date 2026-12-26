@@ -144,7 +144,7 @@ bool Request::has_content_type(ContentType type) const {
         return false;
     }
     const auto actual = media_type(*sent);
-    const auto wanted = media_type(type);
+    const auto wanted = media_type(type.view());
     return actual && wanted && *actual == *wanted;
 }
 
@@ -201,7 +201,7 @@ asio::awaitable<ParsedForm> Request::read_form(FormOptions options) {
             auto type = media_type(*content_type);
             if (!type) {
                 record(std::move(type.error()));
-            } else if (*type == std::string_view{mime::form}) {
+            } else if (*type == mime::form.view()) {
                 auto body = co_await read_all(options.max_body);
                 if (!body) {
                     record(std::move(body.error()));

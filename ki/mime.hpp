@@ -4,13 +4,12 @@
 
 namespace ki {
 
-// ContentType is the text of a Content-Type header. It is a type of its own so that a body cannot be passed in its
-// place. It does not own the text, which must outlive it.
+// ContentType is the text of a Content-Type header. It is a type of its own, with no implicit conversion, so that it
+// and a body cannot be mistaken for each other. It does not own the text, which must outlive it.
 class ContentType {
 public:
     explicit constexpr ContentType(std::string_view text) noexcept : text_{text} {}
-    // NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions)
-    constexpr operator std::string_view() const noexcept { return text_; }
+    [[nodiscard]] constexpr std::string_view view() const noexcept { return text_; }
 
 private:
     std::string_view text_;

@@ -28,19 +28,33 @@ namespace fs = std::filesystem;
 
 constexpr std::size_t part_size = std::size_t{256} << 10U;
 
-using Type = std::pair<std::string_view, std::string_view>;
+using Type = std::pair<std::string_view, ContentType>;
 constexpr std::array types{
-    Type{".css", mime::css},         Type{".csv", mime::csv},      Type{".gif", "image/gif"},
-    Type{".htm", mime::html},        Type{".html", mime::html},    Type{".ico", "image/x-icon"},
-    Type{".jpeg", mime::jpeg},       Type{".jpg", mime::jpeg},     Type{".js", mime::javascript},
-    Type{".json", mime::json},       Type{".map", mime::json},     Type{".md", "text/markdown; charset=utf-8"},
-    Type{".mjs", mime::javascript},  Type{".pdf", mime::pdf},      Type{".png", mime::png},
-    Type{".svg", mime::svg},         Type{".txt", mime::text},     Type{".wasm", "application/wasm"},
-    Type{".webp", "image/webp"},     Type{".woff2", "font/woff2"}, Type{".xml", "text/xml; charset=utf-8"},
-    Type{".zip", "application/zip"},
+    Type{".css", mime::css},
+    Type{".csv", mime::csv},
+    Type{".gif", ContentType{"image/gif"}},
+    Type{".htm", mime::html},
+    Type{".html", mime::html},
+    Type{".ico", ContentType{"image/x-icon"}},
+    Type{".jpeg", mime::jpeg},
+    Type{".jpg", mime::jpeg},
+    Type{".js", mime::javascript},
+    Type{".json", mime::json},
+    Type{".map", mime::json},
+    Type{".md", ContentType{"text/markdown; charset=utf-8"}},
+    Type{".mjs", mime::javascript},
+    Type{".pdf", mime::pdf},
+    Type{".png", mime::png},
+    Type{".svg", mime::svg},
+    Type{".txt", mime::text},
+    Type{".wasm", ContentType{"application/wasm"}},
+    Type{".webp", ContentType{"image/webp"}},
+    Type{".woff2", ContentType{"font/woff2"}},
+    Type{".xml", ContentType{"text/xml; charset=utf-8"}},
+    Type{".zip", ContentType{"application/zip"}},
 };
 
-std::optional<std::string_view> type_of(const fs::path& path) {
+std::optional<ContentType> type_of(const fs::path& path) {
     auto extension = path.extension().string();
     std::ranges::transform(extension, extension.begin(),
                            [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
@@ -138,7 +152,7 @@ detail::ByteRange range_of(const Request& req, std::uint64_t size, std::string_v
 }
 
 asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_io_executor executor,
-                             const FileOptions& options, std::string_view type) {
+                             const FileOptions& options, ContentType type) {
     const auto& version = file->version;
     const auto time = to_time(version.modified);
     const auto modified = detail::http_date(time);
@@ -183,7 +197,9 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
     }
     const auto status = partial ? Status::partial_content : Status::ok;
     if (req.method() == "HEAD" || left == 0) {
-        header("Content-Type", type);
+        if (set) {
+            set = res.set_content_type(type);
+        }
         if (set) {
             set = res.write_header(status);
         }
@@ -191,7 +207,7 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
     if (!set || req.method() == "HEAD" || left == 0) {
         co_return set;
     }
-    auto out = res.writer(status, ContentType{type});
+    auto out = res.writer(status, type);
     while (left > 0) {
         const auto size = static_cast<std::size_t>(std::min<std::uint64_t>(left, part_size));
         left -= size;
@@ -275,13 +291,13 @@ asio::awaitable<Result> send_file(Request& req, Response& res, std::filesystem::
         co_return std::unexpected(not_found());
     }
     const auto type =
-        options.content_type.empty() ? type_of(path).value_or(mime::binary) : std::string_view{options.content_type};
+        options.content_type.empty() ? type_of(path).value_or(mime::binary) : ContentType{options.content_type};
     co_return co_await send(req, res, std::move(file), std::move(executor), options, type);
 }
 
 Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor, FileOptions options) {
     if (options.content_type.empty()) {
-        options.content_type = mime::binary;
+        options.content_type = mime::binary.view();
     }
     return [folder = std::move(folder), executor = std::move(executor), options = std::move(options)](
                Request& req, Response& res) -> asio::awaitable<Result> {
@@ -320,7 +336,7 @@ Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor
         if (!found.file) {
             co_return std::unexpected(not_found());
         }
-        const auto type = type_of(found.file->path).value_or(options.content_type);
+        const auto type = type_of(found.file->path).value_or(ContentType{options.content_type});
         co_return co_await send(req, res, std::move(found.file), executor, options, type);
     };
 }

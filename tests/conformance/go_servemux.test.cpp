@@ -438,7 +438,7 @@ TEST_CASE("redirect bodies, escaped paths and header injection") {
     const auto redirect_to = [](std::string url, Status status, bool preset_type = false) -> Handler {
         return [url = std::move(url), status, preset_type](Request& req, Response& res) -> asio::awaitable<Result> {
             if (preset_type) {
-                (void)res.set_header("Content-Type", "application/test");
+                (void)res.set_content_type(ki::ContentType{"application/test"});
             }
             co_return co_await ki::redirect(req, res, url, status);
         };

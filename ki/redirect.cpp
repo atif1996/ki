@@ -122,7 +122,7 @@ asio::awaitable<Result> redirect(Request& req, Response& res, std::string_view u
             .write("<a href=\"" + html_escape(target) + "\">" + std::string{reason_phrase(status)} + "</a>.\n\n");
     }
     if (!had_content_type && req.method() == "HEAD") {
-        (void)res.set_header("Content-Type", mime::html);
+        (void)res.set_content_type(mime::html);
     }
     co_return res.write_header(status);
 }

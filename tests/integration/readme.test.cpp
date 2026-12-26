@@ -108,6 +108,11 @@ asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
 }
 
 asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {
+    if (auto set = res.set_headers(
+            {{"Cache-Control", "no-store"}, {"Content-Disposition", "attachment; filename=\"rows.csv\""}});
+        !set) {
+        co_return set;
+    }
     auto out = res.writer(ki::Status::ok, ki::mime::csv);
     for (const auto& row : rows()) {
         if (auto sent = co_await out.write(row); !sent) {
@@ -231,6 +236,7 @@ TEST_CASE("README: a handler sends a body in parts", "[REQ-KISERVE-033]") {
     const auto out = ki::test::Recorder::run(export_rows, request);
     REQUIRE(out.result);
     REQUIRE(out.headers.get("Content-Type") == "text/csv; charset=utf-8");
+    REQUIRE(out.headers.get("Cache-Control") == "no-store");
     REQUIRE(out.body == "id,name\n1,chest\n");
 }
 

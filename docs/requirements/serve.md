@@ -63,6 +63,13 @@ parameters shall not matter. A missing or malformed declaration shall match no t
 
 **Verification:** test.
 
+### REQ-KISERVE-036 — Several headers at once
+
+A handler shall be able to set several response headers in one call. If one is invalid, or the headers were already
+fixed, none shall be set.
+
+**Verification:** test.
+
 ### REQ-KISERVE-005 — 100 Continue
 
 ki shall send `100 Continue`, to a client that waits for it, only when the handler first reads the body.

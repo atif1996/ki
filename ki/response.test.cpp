@@ -10,6 +10,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <chrono>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -72,6 +73,33 @@ TEST_CASE("headers cannot change after they are sent") {
     REQUIRE_FALSE(late_remove);
     REQUIRE(out.headers.get("X-Early") == "1");
     REQUIRE_FALSE(out.headers.contains("X-Late"));
+}
+
+TEST_CASE("set_headers sets every header or none", "[REQ-KISERVE-036]") {
+    auto request = ki::test::make_request("GET", "/");
+    auto out = Recorder::run(
+        [](Request&, Response& res) -> asio::awaitable<Result> {
+            REQUIRE(res.set_headers({{"X-One", "1"}, {"X-Two", "2"}}));
+            REQUIRE(res.set_headers(std::map<std::string, std::string>{{"x-two", "3"}, {"X-Three", "3"}}));
+            REQUIRE_FALSE(res.set_headers({{"X-One", "changed"}, {"X-Evil", "a\r\nb"}}));
+            REQUIRE(res.write_header(Status::no_content));
+            REQUIRE_FALSE(res.set_headers({{"X-One", "late"}}));
+            co_return Result{};
+        },
+        request);
+    REQUIRE(out.headers.get("X-One") == "1");
+    REQUIRE(out.headers.get_all("X-Two") == std::vector<std::string_view>{"3"});
+    REQUIRE(out.headers.get("X-Three") == "3");
+    REQUIRE_FALSE(out.headers.contains("X-Evil"));
+}
+
+TEST_CASE("a response without a body can state a content type", "[REQ-KISERVE-033]") {
+    auto request = ki::test::make_request("HEAD", "/");
+    auto out = Recorder::run(
+        [](Request&, Response& res) -> asio::awaitable<Result> { co_return res.set_content_type(ki::mime::pdf); },
+        request);
+    REQUIRE(out.headers.get("Content-Type") == "application/pdf");
+    REQUIRE(out.body.empty());
 }
 
 // T1.3
@@ -174,7 +202,7 @@ TEST_CASE("a writer sends its status and content type, then each part of the bod
     const bool flush_first = GENERATE(false, true);
     auto out = Recorder::run(
         [flush_first](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.set_header("content-type", "text/html"));
+            REQUIRE(res.set_content_type(ki::mime::html));
             auto writer = res.writer(Status::created, ki::mime::csv);
             if (flush_first) {
                 const auto flushed = co_await writer.flush();
@@ -201,7 +229,8 @@ TEST_CASE("a response without a body gets no content type", "[REQ-KISERVE-033]")
     REQUIRE_FALSE(out.headers.contains("Content-Type"));
 }
 
-// A body passed as the content type must not compile, nor one written without a content type.
+// A body passed as the content type must not compile, nor the reverse, nor a body written without a content type.
+static_assert(!std::is_convertible_v<ki::ContentType, std::string_view>);
 static_assert(!std::is_convertible_v<std::string_view, ki::ContentType>);
 static_assert(!std::is_convertible_v<const char*, ki::ContentType>);
 template <class T>

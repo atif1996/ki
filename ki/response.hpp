@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -56,6 +57,19 @@ public:
     [[nodiscard]] KI_EXPORT Result set_header(std::string_view name, std::string_view value);
     [[nodiscard]] KI_EXPORT Result add_header(std::string_view name, std::string_view value);
     [[nodiscard]] KI_EXPORT Result remove_header(std::string_view name);
+    // set_headers sets each name and value of a map or a braced list, or none of them if one is invalid.
+    template <class Fields = std::initializer_list<std::pair<std::string_view, std::string_view>>>
+    [[nodiscard]] Result set_headers(const Fields& fields) {
+        auto changed = headers_;
+        for (const auto& [name, value] : fields) {
+            if (auto set = changed.set(name, value); !set) {
+                return set;
+            }
+        }
+        return replace_headers(std::move(changed));
+    }
+    // set_content_type is for a response without a body, such as one to HEAD; writer sets the type of a body.
+    [[nodiscard]] KI_EXPORT Result set_content_type(ContentType type);
 
     // write_header fixes the status and the headers of a response without a body; a second call fails and changes
     // nothing. They are sent when the response finishes.
@@ -73,6 +87,7 @@ private:
     friend class BodyWriter;
     asio::awaitable<Result> write(std::span<const std::byte> data);
     asio::awaitable<Result> flush();
+    [[nodiscard]] KI_EXPORT Result replace_headers(Headers headers);
     [[nodiscard]] Result require_pending(std::string_view action) const;
     asio::awaitable<Result> send_head();
 

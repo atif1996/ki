@@ -118,10 +118,16 @@ asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
 sent, use `req.has_content_type(ki::mime::json)`, which ignores case and parameters such as `charset`. It is only what
 the client claims, so check the body too.
 
-For a body in parts, keep the writer. Set any other headers first with `res.set_header`:
+For a body in parts, keep the writer. Set any other headers first, one with `res.set_header` or several with
+`res.set_headers`, which takes a list or a `std::map`:
 
 ```cpp
 asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {
+    if (auto set = res.set_headers(
+            {{"Cache-Control", "no-store"}, {"Content-Disposition", "attachment; filename=\"rows.csv\""}});
+        !set) {
+        co_return set;
+    }
     auto out = res.writer(ki::Status::ok, ki::mime::csv);
     for (const auto& row : rows()) {
         if (auto sent = co_await out.write(row); !sent) {
@@ -134,6 +140,7 @@ asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {
 
 A body always has a content type, because a writer cannot be had without one. Go would guess a missing type, and could
 turn what a user uploaded into a page that runs. For a response without a body, call `res.write_header(status)`.
+`res.set_content_type(type)` states a type when there is no body to send, as for `HEAD`.
 
 ### Time limits and cancellation
 

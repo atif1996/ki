@@ -36,6 +36,16 @@ Result Response::remove_header(std::string_view name) {
     return {};
 }
 
+Result Response::replace_headers(Headers headers) {
+    if (auto pending = require_pending("set_headers"); !pending) {
+        return pending;
+    }
+    headers_ = std::move(headers);
+    return {};
+}
+
+Result Response::set_content_type(ContentType type) { return set_header("Content-Type", type.view()); }
+
 Result Response::write_header(Status status) {
     if (auto pending = require_pending("write_header"); !pending) {
         return pending;
@@ -92,7 +102,7 @@ asio::awaitable<Result> Response::finish() {
 }
 
 BodyWriter Response::writer(Status status, ContentType type) {
-    auto started = set_header("Content-Type", type);
+    auto started = set_content_type(type);
     if (started) {
         started = write_header(status);
     }
