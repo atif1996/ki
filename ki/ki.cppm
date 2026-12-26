@@ -9,6 +9,7 @@ module;
 export module ki;
 
 export namespace ki {
+using ki::BodyWriter;
 using ki::chain;
 using ki::ContentType;
 using ki::Context;

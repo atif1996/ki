@@ -30,10 +30,10 @@ Result fail(Status status, std::string message) { return std::unexpected(ki::Err
 }  // namespace
 
 // T1.1
-TEST_CASE("the first write sends status 200 when no status was chosen") {
+TEST_CASE("text answers 200 with plain text") {
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run(
-        [](Request&, Response& res) -> asio::awaitable<Result> { co_return co_await res.write("hello"); }, request);
+        [](Request&, Response& res) -> asio::awaitable<Result> { co_return co_await res.text("hello"); }, request);
 
     REQUIRE(out.result);
     REQUIRE(out.status == Status::ok);
@@ -60,7 +60,7 @@ TEST_CASE("headers cannot change after they are sent") {
     auto out = Recorder::run(
         [&](Request&, Response& res) -> asio::awaitable<Result> {
             REQUIRE(res.set_header("X-Early", "1"));
-            const auto wrote = co_await res.write("body");
+            const auto wrote = co_await res.text("body");
             REQUIRE(wrote);
             late_set = res.set_header("X-Late", "1");
             late_remove = res.remove_header("X-Early");
@@ -80,9 +80,9 @@ TEST_CASE("a second write_header is reported and changes nothing") {
     Result second;
     auto out = Recorder::run(
         [&](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.write_header(Status::created));
+            auto writer = res.writer(Status::created, ki::mime::text);
             second = res.write_header(Status::not_found);
-            co_return co_await res.write("made");
+            co_return co_await writer.write("made");
         },
         request);
 
@@ -97,11 +97,12 @@ TEST_CASE("writing after the response finished fails and finishing again does no
     Result second_finish;
     auto out = Recorder::run(
         [&](Request&, Response& res) -> asio::awaitable<Result> {
-            const auto wrote = co_await res.write("done");
+            auto writer = res.writer(Status::ok, ki::mime::text);
+            const auto wrote = co_await writer.write("done");
             REQUIRE(wrote);
             const auto finished = co_await res.finish();
             REQUIRE(finished);
-            late_write = co_await res.write("more");
+            late_write = co_await writer.write("more");
             second_finish = co_await res.finish();
             co_return Result{};
         },
@@ -168,102 +169,63 @@ TEST_CASE("the recorder captures status, headers and body and supplies the reque
     REQUIRE(out.body == R"({"a":1})");
 }
 
-TEST_CASE("text after write_header is still plain text", "[REQ-KISERVE-033]") {
+TEST_CASE("a writer sends its status and content type, then each part of the body", "[REQ-KISERVE-033]") {
     auto request = ki::test::make_request("GET", "/");
-    auto out = Recorder::run(
-        [](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.write_header(Status::created));
-            co_return co_await res.text("made");
-        },
-        request);
-    REQUIRE(out.status == Status::created);
-    REQUIRE(out.headers.get("Content-Type") == "text/plain; charset=utf-8");
-    REQUIRE(out.body == "made");
-}
-
-TEST_CASE("a body with no content type is sent as bytes that browsers must not interpret", "[REQ-KISERVE-033]") {
-    auto request = ki::test::make_request("GET", "/");
-    const bool status_first = GENERATE(false, true);
     const bool flush_first = GENERATE(false, true);
     auto out = Recorder::run(
-        [&](Request&, Response& res) -> asio::awaitable<Result> {
-            if (status_first) {
-                REQUIRE(res.write_header(Status::ok));
-            }
+        [flush_first](Request&, Response& res) -> asio::awaitable<Result> {
+            REQUIRE(res.set_header("content-type", "text/html"));
+            auto writer = res.writer(Status::created, ki::mime::csv);
             if (flush_first) {
-                const auto flushed = co_await res.flush();
+                const auto flushed = co_await writer.flush();
                 REQUIRE(flushed);
             }
-            co_return co_await res.write("<script>alert(1)</script>");
+            const auto first = co_await writer.write("a,b\n");
+            REQUIRE(first);
+            co_return co_await writer.write("c,d\n");
         },
         request);
     REQUIRE(out.result);
-    REQUIRE(out.headers.get("Content-Type") == "application/octet-stream");
-    REQUIRE(out.headers.get("X-Content-Type-Options") == "nosniff");
-}
-
-TEST_CASE("a content type the handler chose is sent as it is", "[REQ-KISERVE-033]") {
-    auto request = ki::test::make_request("GET", "/");
-    auto out = Recorder::run(
-        [](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.set_header("content-type", "text/html"));
-            co_return co_await res.write("<p>hello</p>");
-        },
-        request);
-    REQUIRE(out.headers.get_all("Content-Type") == std::vector<std::string_view>{"text/html"});
-    REQUIRE_FALSE(out.headers.contains("X-Content-Type-Options"));
+    REQUIRE(out.status == Status::created);
+    REQUIRE(out.headers.get_all("Content-Type") == std::vector<std::string_view>{"text/csv; charset=utf-8"});
+    REQUIRE(out.body == "a,b\nc,d\n");
+    REQUIRE(out.head_writes == 1);
 }
 
 TEST_CASE("a response without a body gets no content type", "[REQ-KISERVE-033]") {
     auto request = ki::test::make_request("GET", "/");
-    const auto [status, flush] = GENERATE(std::pair{Status::ok, false}, std::pair{Status::no_content, false},
-                                          std::pair{Status::no_content, true}, std::pair{Status::not_modified, true});
+    const auto status = GENERATE(Status::ok, Status::no_content, Status::not_modified);
     auto out = Recorder::run(
-        [status, flush](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.write_header(status));
-            if (flush) {
-                co_return co_await res.flush();
-            }
-            co_return Result{};
-        },
-        request);
+        [status](Request&, Response& res) -> asio::awaitable<Result> { co_return res.write_header(status); }, request);
     REQUIRE(out.status == status);
     REQUIRE_FALSE(out.headers.contains("Content-Type"));
 }
 
-TEST_CASE("send writes the status, content type and body", "[REQ-KISERVE-034]") {
-    auto request = ki::test::make_request("POST", "/");
-    auto out = Recorder::run(
-        [](Request&, Response& res) -> asio::awaitable<Result> {
-            co_return co_await res.send(Status::created, ki::mime::json, R"({"id":7})");
-        },
-        request);
-    REQUIRE(out.result);
-    REQUIRE(out.status == Status::created);
-    REQUIRE(out.headers.get("Content-Type") == "application/json");
-    REQUIRE(out.body == R"({"id":7})");
-    REQUIRE(out.head_writes == 1);
-}
-
-// A body passed as the content type must not compile.
+// A body passed as the content type must not compile, nor one written without a content type.
 static_assert(!std::is_convertible_v<std::string_view, ki::ContentType>);
 static_assert(!std::is_convertible_v<const char*, ki::ContentType>);
+template <class T>
+concept Writes = requires(T& to) { to.write(std::string_view{}); };
+static_assert(Writes<ki::BodyWriter> && !Writes<Response>);
 
-TEST_CASE("send that cannot set its headers changes nothing", "[REQ-KISERVE-034]") {
+TEST_CASE("a writer that cannot start the response fails and changes nothing", "[REQ-KISERVE-034]") {
     auto request = ki::test::make_request("POST", "/");
     const bool late = GENERATE(false, true);
-    Result sent;
+    Result written;
+    Result flushed;
     auto out = Recorder::run(
         [&](Request&, Response& res) -> asio::awaitable<Result> {
             if (late) {
                 REQUIRE(res.write_header(Status::accepted));
             }
-            sent = co_await res.send(Status::created, ki::ContentType{late ? "text/html" : "text/html\r\nX-Evil: 1"},
-                                     "body");
+            auto writer = res.writer(Status::created, ki::ContentType{late ? "text/html" : "text/html\r\nX-Evil: 1"});
+            written = co_await writer.write("body");
+            flushed = co_await writer.flush();
             co_return Result{};
         },
         request);
-    REQUIRE_FALSE(sent);
+    REQUIRE_FALSE(written);
+    REQUIRE_FALSE(flushed);
     REQUIRE(out.status == (late ? Status::accepted : Status::ok));
     REQUIRE_FALSE(out.headers.contains("Content-Type"));
     REQUIRE(out.body.empty());
@@ -312,7 +274,7 @@ TEST_CASE("a handler that throws leaves the response valid and inspectable") {
     auto out = Recorder::run(
         [](Request&, Response& res) -> asio::awaitable<Result> {
             REQUIRE(res.set_header("X-Before", "1"));
-            const auto wrote = co_await res.write("partial");
+            const auto wrote = co_await res.text("partial");
             REQUIRE(wrote);
             throw std::runtime_error{"handler bug"};
             co_return Result{};
@@ -321,7 +283,7 @@ TEST_CASE("a handler that throws leaves the response valid and inspectable") {
 
     REQUIRE(out.exception);
     REQUIRE_THROWS_AS(std::rethrow_exception(out.exception), std::runtime_error);
-    REQUIRE(out.state == Response::State::headers_sent);
+    REQUIRE(out.state == Response::State::headers_fixed);
     REQUIRE(out.body == "partial");
     REQUIRE(out.bytes_written == 7);
     REQUIRE(out.headers.get("X-Before") == "1");

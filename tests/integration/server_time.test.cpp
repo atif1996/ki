@@ -129,8 +129,9 @@ TEST_CASE("a client that stops receiving is disconnected", "[REQ-KISERVE-016]") 
     std::atomic<bool> ended = false;
     TestServer server{[&](Request&, Response& res) -> Task {
                           const std::string part(1 << 20, 'a');
+                          auto out = res.writer(ki::Status::ok, ki::mime::binary);
                           while (true) {
-                              if (auto written = co_await res.write(part); !written) {
+                              if (auto written = co_await out.write(part); !written) {
                                   ended = true;
                                   co_return written;
                               }
@@ -148,10 +149,11 @@ TEST_CASE("a slow transfer that keeps moving outlasts the stall limit", "[REQ-KI
                           if (req.method() == "POST") {
                               co_return co_await size(req, res);
                           }
+                          auto out = res.writer(ki::Status::ok, ki::mime::binary);
                           for (int n = 0; n < 15; ++n) {
                               co_await pause(50ms);
-                              (void)co_await res.write("x");
-                              if (auto sent = co_await res.flush(); !sent) {
+                              (void)co_await out.write("x");
+                              if (auto sent = co_await out.flush(); !sent) {
                                   co_return sent;
                               }
                           }
@@ -313,8 +315,9 @@ TEST_CASE("the server's request limit answers 503 and the connection goes on", "
 
 TEST_CASE("a time limit ends a response that is still being sent", "[REQ-KISERVE-023]") {
     TestServer server{[](Request&, Response& res) -> Task {
+                          auto out = res.writer(ki::Status::ok, ki::mime::binary);
                           while (true) {
-                              if (auto written = co_await res.write(std::string(10'000, 'a')); !written) {
+                              if (auto written = co_await out.write(std::string(10'000, 'a')); !written) {
                                   co_return written;
                               }
                           }
@@ -326,8 +329,9 @@ TEST_CASE("a time limit ends a response that is still being sent", "[REQ-KISERVE
 
 TEST_CASE("a time limit ends a response to a client that closed its sending side", "[REQ-KISERVE-023]") {
     TestServer server{[](Request&, Response& res) -> Task {
+                          auto out = res.writer(ki::Status::ok, ki::mime::binary);
                           while (true) {
-                              if (auto written = co_await res.write(std::string(10'000, 'a')); !written) {
+                              if (auto written = co_await out.write(std::string(10'000, 'a')); !written) {
                                   co_return written;
                               }
                               co_await pause(1ms);
@@ -346,7 +350,8 @@ TEST_CASE("a time limit ends a response to a client that closed its sending side
 TEST_CASE("a time limit ends a single long write", "[REQ-KISERVE-023]") {
     std::atomic<bool> ended = false;
     TestServer server{[&](Request&, Response& res) -> Task {
-                          auto written = co_await res.write(std::string(200'000'000, 'a'));
+                          auto out = res.writer(ki::Status::ok, ki::mime::binary);
+                          auto written = co_await out.write(std::string(200'000'000, 'a'));
                           ended = true;
                           co_return written;
                       },
@@ -367,9 +372,10 @@ TEST_CASE("a time limit ends a response to a client that stopped receiving", "[R
     std::error_code error;
     TestServer server{[&](Request& req, Response& res) -> Task {
                           const std::string part(1 << 20, 'a');
-                          auto written = co_await res.write(part);
+                          auto out = res.writer(ki::Status::ok, ki::mime::binary);
+                          auto written = co_await out.write(part);
                           while (written) {
-                              written = co_await res.write(part);
+                              written = co_await out.write(part);
                           }
                           error = written.error().cause;
                           cause = req.context().cause();
@@ -397,9 +403,10 @@ TEST_CASE("a response cut by a time limit never looks complete", "[REQ-KISERVE-0
                           if (req.path() == "/length") {
                               (void)res.set_header("Content-Length", "100000000");
                           }
+                          auto out = res.writer(ki::Status::ok, ki::mime::binary);
                           // Ignores that its writes fail.
                           for (int n = 0; n < 10'000; ++n) {
-                              if (co_await res.write(std::string(10'000, 'a'))) {
+                              if (co_await out.write(std::string(10'000, 'a'))) {
                                   co_await pause(1ms);
                               }
                           }

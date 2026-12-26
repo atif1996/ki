@@ -87,6 +87,16 @@ TEST_CASE("a result reached in spite of the timeout stands", "[REQ-KISERVE-023]"
     REQUIRE(out.body == "partial");
 }
 
+TEST_CASE("a handler that times out before it writes is answered 503", "[REQ-KISERVE-023]") {
+    const auto out = run(ki::timeout(10ms)([](ki::Request&, ki::Response& res) -> Task {
+        auto writer = res.writer(ki::Status::ok, ki::mime::csv);
+        co_await pause(1h);
+        co_return ki::Result{};
+    }));
+    REQUIRE_FALSE(out.result);
+    REQUIRE(out.result.error().status == ki::Status::service_unavailable);
+}
+
 TEST_CASE("a handler that hides its timeout and sends nothing is answered 503", "[REQ-KISERVE-023]") {
     const auto out = run(ki::timeout(10ms)([](ki::Request&, ki::Response&) -> Task {
         co_await pause(1h);

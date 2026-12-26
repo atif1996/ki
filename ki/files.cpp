@@ -174,20 +174,24 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
     }
     const bool partial = range.kind == detail::ByteRange::Kind::part;
     auto left = partial ? range.length : version.size;
-    header("Content-Type", type);
     header("X-Content-Type-Options", "nosniff");
     header("Accept-Ranges", "bytes");
     header("Content-Length", std::to_string(left));
     if (partial) {
         header("Content-Range", std::format("bytes {}-{}/{}", range.first, range.first + left - 1, version.size));
         file->stream.seekg(static_cast<std::streamoff>(range.first));
+    }
+    const auto status = partial ? Status::partial_content : Status::ok;
+    if (req.method() == "HEAD" || left == 0) {
+        header("Content-Type", type);
         if (set) {
-            set = res.write_header(Status::partial_content);
+            set = res.write_header(status);
         }
     }
-    if (!set || req.method() == "HEAD") {
+    if (!set || req.method() == "HEAD" || left == 0) {
         co_return set;
     }
+    auto out = res.writer(status, ContentType{type});
     while (left > 0) {
         const auto size = static_cast<std::size_t>(std::min<std::uint64_t>(left, part_size));
         left -= size;
@@ -197,7 +201,7 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
             co_return std::unexpected(Error{.message = "a file changed or could not be read while it was sent",
                                             .cause = std::make_error_code(std::errc::io_error)});
         }
-        if (auto written = co_await res.write(std::as_bytes(std::span{file->part})); !written) {
+        if (auto written = co_await out.write(std::as_bytes(std::span{file->part})); !written) {
             co_return written;
         }
     }

@@ -71,6 +71,8 @@ std::string to_json(const Study& study) { return R"({"id":1,"name":")" + study.n
 
 std::vector<std::string> saved;
 
+std::vector<std::string> rows() { return {"id,name\n", "1,chest\n"}; }
+
 void save(std::string_view name) { saved.emplace_back(name); }
 
 // --- README request examples begin ---
@@ -86,7 +88,7 @@ asio::awaitable<ki::Result> create_study(ki::Request& req, ki::Response& res) {
     if (!study) {
         co_return std::unexpected(ki::Error{ki::Status::bad_request, "invalid JSON"});
     }
-    co_return co_await res.send(ki::Status::created, ki::mime::json, to_json(*study));
+    co_return co_await res.writer(ki::Status::created, ki::mime::json).write(to_json(*study));
 }
 
 asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
@@ -103,6 +105,16 @@ asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
     }
     save(*name);
     co_return co_await ki::redirect(req, res, "/welcome", ki::Status::see_other);
+}
+
+asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {
+    auto out = res.writer(ki::Status::ok, ki::mime::csv);
+    for (const auto& row : rows()) {
+        if (auto sent = co_await out.write(row); !sent) {
+            co_return sent;  // the client left, or the time ran out
+        }
+    }
+    co_return ki::Result{};
 }
 // --- README request examples end ---
 
@@ -186,7 +198,7 @@ TEST_CASE("README: value_or and with") {
     REQUIRE(seen == "lin");
 }
 
-TEST_CASE("README: a handler takes JSON and answers with JSON", "[REQ-KISERVE-034][REQ-KISERVE-035]") {
+TEST_CASE("README: a handler takes JSON and answers with JSON", "[REQ-KISERVE-033][REQ-KISERVE-035]") {
     const auto out = post(create_study, "application/json; charset=utf-8", R"({"name":"chest"})");
     REQUIRE(out.result);
     REQUIRE(out.status == ki::Status::created);
@@ -212,6 +224,14 @@ TEST_CASE("README: a handler takes a form and redirects", "[REQ-KISERVE-035]") {
     REQUIRE(refusal(post(sign_up, form, "name=%zz")) == ki::Status::bad_request);
     REQUIRE(refusal(post(sign_up, "multipart/form-data; boundary=b", "--b--")) == ki::Status::unsupported_media_type);
     REQUIRE(saved.size() == 1);
+}
+
+TEST_CASE("README: a handler sends a body in parts", "[REQ-KISERVE-033]") {
+    auto request = ki::test::make_request("GET", "/");
+    const auto out = ki::test::Recorder::run(export_rows, request);
+    REQUIRE(out.result);
+    REQUIRE(out.headers.get("Content-Type") == "text/csv; charset=utf-8");
+    REQUIRE(out.body == "id,name\n1,chest\n");
 }
 
 TEST_CASE("README: the server answers until it is told to stop") {

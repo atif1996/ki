@@ -62,10 +62,8 @@ void record(RouterState& state, std::string message) {
 }
 
 asio::awaitable<Result> default_not_found(Request&, Response& res) {
-    (void)res.set_header("Content-Type", mime::text);
     (void)res.set_header("X-Content-Type-Options", "nosniff");
-    (void)res.write_header(Status::not_found);
-    co_return co_await res.write("404 page not found\n");
+    co_return co_await res.writer(Status::not_found, mime::text).write("404 page not found\n");
 }
 
 Handler default_method_not_allowed(std::vector<std::string> allowed) {

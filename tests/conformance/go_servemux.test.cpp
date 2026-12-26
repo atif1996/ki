@@ -190,8 +190,7 @@ using ki::Response;
 using ki::Result;
 
 Handler write_query() {
-    return
-        [](Request& req, Response& res) -> asio::awaitable<Result> { co_return co_await res.write(req.raw_query()); };
+    return [](Request& req, Response& res) -> asio::awaitable<Result> { co_return co_await res.text(req.raw_query()); };
 }
 
 ki::test::Recorded fetch(const ki::Handler& handler, std::string method, std::string target) {
@@ -218,7 +217,7 @@ TEST_CASE("subtree redirects the bare path with 307 and keeps the query") {
     r.subtree("/testTwo/", write_query());
     r.handle("/testThree", write_query());
     r.subtree("/testThree/", [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write(std::string{req.raw_query()} + ":bar");
+        co_return co_await res.text(std::string{req.raw_query()} + ":bar");
     });
     REQUIRE(r.errors().empty());
 
@@ -281,7 +280,7 @@ TEST_CASE("a subtree pattern must end in a slash, and a later route replaces its
 TEST_CASE("HostRouter routes by host, falling back for other hosts") {
     const auto reply = [](std::string text) -> Handler {
         return [text = std::move(text)](Request&, Response& res) -> asio::awaitable<Result> {
-            co_return co_await res.write(text);
+            co_return co_await res.text(text);
         };
     };
     Router defaults;
@@ -384,7 +383,7 @@ TEST_CASE("HostRouter wildcards, duplicates and unknown hosts") {
 // T2.21 (go: TestStripPrefix, TestStripPrefixNotModifyRequest)
 TEST_CASE("strip_prefix removes a decoded prefix and leaves the request unchanged") {
     const Handler show = [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write(req.route().route_path);
+        co_return co_await res.text(req.route().route_path);
     };
     const auto h = ki::strip_prefix("/foo/bar", show);
     REQUIRE(fetch(h, "GET", "/foo/bar/qux").body == "/qux");

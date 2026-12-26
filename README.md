@@ -69,8 +69,8 @@ int serve(asio::ip::port_type port) {
 
 ### Responses and errors
 
-`res.send` answers with a status, a content type and a body. Returning a `ki::Error` answers with its status and its
-message as plain text.
+`res.writer(status, type)` starts a response with a body, and `res.text(body)` answers 200 with plain text. Returning a
+`ki::Error` answers with its status and its message as plain text.
 
 A handler that takes JSON and answers with JSON. ki has no JSON parser yet, so `parse_study` and `to_json` stand for
 your JSON library:
@@ -88,7 +88,7 @@ asio::awaitable<ki::Result> create_study(ki::Request& req, ki::Response& res) {
     if (!study) {
         co_return std::unexpected(ki::Error{ki::Status::bad_request, "invalid JSON"});
     }
-    co_return co_await res.send(ki::Status::created, ki::mime::json, to_json(*study));
+    co_return co_await res.writer(ki::Status::created, ki::mime::json).write(to_json(*study));
 }
 ```
 
@@ -118,9 +118,22 @@ asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
 sent, use `req.has_content_type(ki::mime::json)`, which ignores case and parameters such as `charset`. It is only what
 the client claims, so check the body too.
 
-For a body in parts, set headers with `res.set_header`, then the status with `res.write_header`, then call `res.write`.
-A body sent by `res.write` with no `Content-Type` goes out as `application/octet-stream` with `nosniff`. Go would guess
-the type instead, and could turn what a user uploaded into a page that runs.
+For a body in parts, keep the writer. Set any other headers first with `res.set_header`:
+
+```cpp
+asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {
+    auto out = res.writer(ki::Status::ok, ki::mime::csv);
+    for (const auto& row : rows()) {
+        if (auto sent = co_await out.write(row); !sent) {
+            co_return sent;  // the client left, or the time ran out
+        }
+    }
+    co_return ki::Result{};
+}
+```
+
+A body always has a content type, because a writer cannot be had without one. Go would guess a missing type, and could
+turn what a user uploaded into a page that runs. For a response without a body, call `res.write_header(status)`.
 
 ### Time limits and cancellation
 

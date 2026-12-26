@@ -13,7 +13,8 @@ namespace ki {
 
 struct FileOptions {
     // content_type is sent for a file whose extension ki does not know, or for every file sent with send_file.
-    // Empty means to go by the extension, and then application/octet-stream.
+    // Empty means to go by the extension, and then application/octet-stream. For a constant, write
+    // std::string{ki::mime::pdf}.
     std::string content_type{};
     // cache_control is sent as Cache-Control when not empty. Without it a browser decides for itself how long to use
     // its copy before asking again.

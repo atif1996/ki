@@ -41,19 +41,18 @@ handler declared shall be cut short.
 
 **Verification:** test.
 
-### REQ-KISERVE-033 — Bodies with no content type
+### REQ-KISERVE-033 — Content type of a body
 
-A response body for which the handler chose no content type shall be sent as `application/octet-stream` with
-`X-Content-Type-Options: nosniff`, or as plain text if the handler sent it as text. A response without a body shall
-get no content type.
+A handler shall be able to send a body, whole or in parts, only with a content type that it states, or as plain text. A
+response without a body shall get no content type unless its handler set one.
 
 **Verification:** test.
-**Notes:** Go guesses the type from the body, which can make a page out of what a user uploaded.
+**Notes:** Go guesses a missing type from the body, which can make a page out of what a user uploaded.
 
-### REQ-KISERVE-034 — Whole responses
+### REQ-KISERVE-034 — Starting a body
 
-A handler shall be able to send a status, content type and body in one call. If the headers were already sent, or the
-content type is not a valid header value, the call shall fail and send nothing.
+If the status and headers of a response were already fixed, or the content type is not a valid header value, starting a
+body shall change nothing, and writing it shall fail and send nothing.
 
 **Verification:** test.
 

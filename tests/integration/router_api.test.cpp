@@ -126,8 +126,8 @@ TEST_CASE("an empty handler is rejected at registration") {
 TEST_CASE("path values and the matched pattern are available to handlers") {
     Router r;
     r.get("/a/{x}/b/{y}", [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write(std::string{req.path_value("x")} + "," + std::string{req.path_value("y")} + "," +
-                                     std::string{req.path_value("missing")} + "," + req.route_pattern());
+        co_return co_await res.text(std::string{req.path_value("x")} + "," + std::string{req.path_value("y")} + "," +
+                                    std::string{req.path_value("missing")} + "," + req.route_pattern());
     });
     auto request = ki::test::make_request("GET", "/a/1/b/2");
     REQUIRE(ki::test::Recorder::run(r, request).body == "1,2,,/a/{x}/b/{y}");

@@ -49,18 +49,20 @@ TEST_CASE("a router's routes are served", "[REQ-KISERVE-001]") {
     REQUIRE(client.request(get("/missing")).status == 404);
 }
 
-TEST_CASE("a body with no content type reaches the client as bytes", "[REQ-KISERVE-033]") {
+TEST_CASE("a body reaches the client with the content type it was given", "[REQ-KISERVE-033]") {
     ki::Router router;
-    router.get("/raw", [](Request&, Response& res) -> Task { co_return co_await res.write("<b>hi</b>"); });
+    router.get("/csv", [](Request&, Response& res) -> Task {
+        co_return co_await res.writer(ki::Status::created, ki::mime::csv).write("a,b\n");
+    });
     router.get("/failed", [](Request&, Response& res) -> Task {
-        (void)co_await res.write("not sent yet");
+        (void)co_await res.writer(ki::Status::ok, ki::mime::csv).write("not sent yet");
         co_return std::unexpected(ki::Error{.status = ki::Status::conflict, .message = "taken"});
     });
     TestServer server{router};
-    const auto raw = Client{server.endpoint}.request(get("/raw"));
-    REQUIRE(raw.body == "<b>hi</b>");
-    REQUIRE(raw.header("Content-Type") == "application/octet-stream");
-    REQUIRE(raw.header("X-Content-Type-Options") == "nosniff");
+    const auto csv = Client{server.endpoint}.request(get("/csv"));
+    REQUIRE(csv.status == 201);
+    REQUIRE(csv.body == "a,b\n");
+    REQUIRE(csv.header("Content-Type") == "text/csv; charset=utf-8");
     const auto failed = Client{server.endpoint}.request(get("/failed"));
     REQUIRE(failed.status == 409);
     REQUIRE(failed.header("Content-Type") == "text/plain; charset=utf-8");
@@ -171,8 +173,9 @@ TEST_CASE("a body the handler left unread never becomes a request", "[REQ-KISERV
 
 TEST_CASE("a long response of unknown length is chunked", "[REQ-KISERVE-004]") {
     TestServer server{[](Request&, Response& res) -> Task {
+        auto out = res.writer(ki::Status::ok, ki::mime::binary);
         for (int n = 0; n < 100; ++n) {
-            if (auto written = co_await res.write(std::string(1000, static_cast<char>('a' + n % 26))); !written) {
+            if (auto written = co_await out.write(std::string(1000, static_cast<char>('a' + n % 26))); !written) {
                 co_return written;
             }
         }
@@ -191,10 +194,11 @@ TEST_CASE("a long response of unknown length is chunked", "[REQ-KISERVE-004]") {
 TEST_CASE("flush sends what was written so far", "[REQ-KISERVE-004]") {
     std::promise<void> go_on;
     TestServer server{[&](Request&, Response& res) -> Task {
-        (void)co_await res.write("first");
-        (void)co_await res.flush();
+        auto out = res.writer(ki::Status::ok, ki::mime::binary);
+        (void)co_await out.write("first");
+        (void)co_await out.flush();
         go_on.get_future().wait();
-        co_return co_await res.write("second");
+        co_return co_await out.write("second");
     }};
     Client client{server.endpoint};
     client.send(get("/"));
@@ -231,13 +235,14 @@ TEST_CASE("responses that have no body send none", "[REQ-KISERVE-004]") {
 TEST_CASE("a response that does not match its Content-Length is cut short", "[REQ-KISERVE-004]") {
     TestServer server{[](Request& req, Response& res) -> Task {
         (void)res.set_header("Content-Length", "10");
-        (void)co_await res.write("12345");
+        auto out = res.writer(ki::Status::ok, ki::mime::binary);
+        (void)co_await out.write("12345");
         if (req.path() == "/more") {
-            (void)co_await res.flush();
-            co_return co_await res.write("6789012345");
+            (void)co_await out.flush();
+            co_return co_await out.write("6789012345");
         }
         if (req.path() == "/less") {
-            (void)co_await res.flush();
+            (void)co_await out.flush();
         }
         co_return Result{};
     }};
@@ -272,7 +277,8 @@ TEST_CASE("a handler's error is answered with its status and message", "[REQ-KIS
     TestServer server{[](Request& req, Response& res) -> Task {
         (void)res.set_header("X-Kept", "yes");
         (void)res.set_header("ETag", "\"1\"");
-        (void)co_await res.write("part of the answer");
+        auto out = res.writer(ki::Status::ok, ki::mime::binary);
+        (void)co_await out.write("part of the answer");
         if (req.path() == "/plain") {
             co_return std::unexpected(ki::Error{});
         }
@@ -298,8 +304,9 @@ TEST_CASE("a handler that throws ends only its own connection", "[REQ-KISERVE-00
         co_return Result{};
     });
     router.get("/throw-late", [](Request&, Response& res) -> Task {
-        (void)co_await res.write("part");
-        (void)co_await res.flush();
+        auto out = res.writer(ki::Status::ok, ki::mime::binary);
+        (void)co_await out.write("part");
+        (void)co_await out.flush();
         throw 1;
         co_return Result{};
     });
@@ -354,8 +361,9 @@ TEST_CASE("an HTTP/1.0 request is answered 505 and not served", "[REQ-KISERVE-03
 TEST_CASE("a client that closes its sending side still gets its response", "[REQ-KISERVE-004]") {
     TestServer server{[](Request&, Response& res) -> Task {
         // Long enough that the server has seen the close while it is still sending.
+        auto out = res.writer(ki::Status::ok, ki::mime::binary);
         for (int n = 0; n < 200; ++n) {
-            if (auto written = co_await res.write(std::string(100'000, 'x')); !written) {
+            if (auto written = co_await out.write(std::string(100'000, 'x')); !written) {
                 co_return written;
             }
         }

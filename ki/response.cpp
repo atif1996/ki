@@ -9,7 +9,7 @@ Response::Response(std::unique_ptr<detail::ResponseTransport> transport) : trans
 
 Result Response::require_pending(std::string_view action) const {
     if (state_ != State::headers_pending) {
-        return std::unexpected(Error{.message = std::string{action} + " after the response headers were sent"});
+        return std::unexpected(Error{.message = std::string{action} + " after the response headers were fixed"});
     }
     return {};
 }
@@ -41,21 +41,13 @@ Result Response::write_header(Status status) {
         return pending;
     }
     status_ = status;
-    state_ = State::headers_sent;
+    state_ = State::headers_fixed;
     return {};
-}
-
-void Response::set_default_type() {
-    const bool has_body = status_ != Status::no_content && status_ != Status::not_modified;
-    if (!head_sent_ && has_body && !headers_.contains("Content-Type")) {
-        (void)headers_.set("Content-Type", mime::binary);
-        (void)headers_.set("X-Content-Type-Options", "nosniff");
-    }
 }
 
 asio::awaitable<Result> Response::send_head() {
     if (state_ == State::headers_pending) {
-        state_ = State::headers_sent;
+        state_ = State::headers_fixed;
     }
     if (head_sent_) {
         co_return Result{};
@@ -68,7 +60,6 @@ asio::awaitable<Result> Response::write(std::span<const std::byte> data) {
     if (state_ == State::finished) {
         co_return std::unexpected(Error{.message = "write after the response finished"});
     }
-    set_default_type();
     if (auto head = co_await send_head(); !head) {
         co_return head;
     }
@@ -79,15 +70,10 @@ asio::awaitable<Result> Response::write(std::span<const std::byte> data) {
     co_return written;
 }
 
-asio::awaitable<Result> Response::write(std::string_view text) {
-    co_return co_await write(std::as_bytes(std::span{text.data(), text.size()}));
-}
-
 asio::awaitable<Result> Response::flush() {
     if (state_ == State::finished) {
         co_return Result{};
     }
-    set_default_type();
     if (auto head = co_await send_head(); !head) {
         co_return head;
     }
@@ -105,23 +91,34 @@ asio::awaitable<Result> Response::finish() {
     co_return co_await transport_->finish();
 }
 
-asio::awaitable<Result> Response::text(std::string_view body) {
-    if (!head_sent_ && !headers_.contains("Content-Type")) {
-        if (auto set = headers_.set("Content-Type", mime::text); !set) {
-            co_return set;
-        }
+BodyWriter Response::writer(Status status, ContentType type) {
+    auto started = set_header("Content-Type", type);
+    if (started) {
+        started = write_header(status);
     }
-    co_return co_await write(body);
+    return {*this, std::move(started)};
 }
 
-asio::awaitable<Result> Response::send(Status status, ContentType type, std::string_view body) {
-    if (auto set = set_header("Content-Type", type); !set) {
-        co_return set;
+asio::awaitable<Result> Response::text(std::string_view body) {
+    co_return co_await writer(Status::ok, mime::text).write(body);
+}
+
+asio::awaitable<Result> BodyWriter::write(std::span<const std::byte> data) {
+    if (!started_) {
+        co_return started_;
     }
-    if (auto written = write_header(status); !written) {
-        co_return written;
+    co_return co_await response_->write(data);
+}
+
+asio::awaitable<Result> BodyWriter::write(std::string_view text) {
+    co_return co_await write(std::as_bytes(std::span{text}));
+}
+
+asio::awaitable<Result> BodyWriter::flush() {
+    if (!started_) {
+        co_return started_;
     }
-    co_return co_await write(body);
+    co_return co_await response_->flush();
 }
 
 }  // namespace ki
