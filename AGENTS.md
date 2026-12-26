@@ -43,9 +43,10 @@ python tools/pr_check.py --base origin/main                             # before
 - **Requirements are found as we go.** New or changed behavior needs a requirement in
   `docs/requirements/`, written in the same PR as the code, unless the owner
   asks for it first. Never change behavior without one.
-- A requirement does not change: withdraw it (`**Withdrawn:** replaced by REQ-...`) and
+- A requirement on `main` does not change: withdraw it (`**Withdrawn:** replaced by REQ-...`) and
   add a new one with a new ID. Add an `Impact:` line to the PR description saying which
-  tests, issues, requirements and products the replacement affects.
+  tests, issues, requirements and products the replacement affects. A requirement that the PR
+  itself adds is edited in place.
 - Every requirement has a `**Verification:**` method:
   - `test` or `benchmark`: Catch2 tests tagged with the ID, for example `[REQ-KIROUTE-003]`.
   - `manual`: a procedure in `docs/verification/`.
@@ -61,5 +62,8 @@ python tools/pr_check.py --base origin/main                             # before
   asking for review.
 - Write concisely. Requirements, ADRs, records, code comments, commit messages, issues and PR
   descriptions state the result, not how it was reached: no chat history ("as discussed",
-  "the owner asked", "we first tried"). Git history and the PR keep the story.
+  "the owner asked", "we first tried").
+- **No history from inside a PR.** Its commits are squashed, so PR descriptions and comments, commit
+  messages, code and doc comments, and requirements never mention intermediate decisions, dropped
+  ideas or earlier versions of the branch. A PR description says only what changes from `main`.
 - Never merge a PR, and never close an issue without a merged PR or the owner's say-so.

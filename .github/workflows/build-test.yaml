@@ -8,6 +8,9 @@ on:
     - cron: "17 6 * * 1"
   workflow_dispatch:
 
+env:
+  CTEST_OUTPUT_ON_FAILURE: 1
+
 jobs:
   build:
     name: ${{ matrix.config.name }} (${{ matrix.linkage }})
@@ -117,6 +120,31 @@ jobs:
           -c '&:tools.build:cxxflags=["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-fno-omit-frame-pointer", "-g"]'
           -c '&:tools.build:exelinkflags=["-fsanitize=address,undefined"]'
           -c '&:tools.build:sharedlinkflags=["-fsanitize=address,undefined"]'
+
+  # ThreadSanitizer cannot be combined with the others. The fuzzers need Clang.
+  threads-and-fuzzing:
+    runs-on: ubuntu-26.04
+    env:
+      CC: clang-21
+      CXX: clang++-21
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Conan and the compiler
+        run: |
+          pip install "conan>=2.33,<3"
+          sudo apt-get update && sudo apt-get install -y clang-21 libclang-rt-21-dev
+          conan profile detect --force
+      - name: Build and test with ThreadSanitizer
+        run: >
+          conan build . -s compiler.cppstd=23 --build=missing
+          -c '&:tools.build:cxxflags=["-fsanitize=thread", "-g"]'
+          -c '&:tools.build:exelinkflags=["-fsanitize=thread"]'
+          -c '&:tools.build:sharedlinkflags=["-fsanitize=thread"]'
+      - name: Fuzz what clients send
+        run: python scripts/ci_checks.py fuzz --deps build/Release/generators
 
   checks:
     runs-on: ubuntu-26.04

@@ -38,8 +38,7 @@ std::string body(const Router& router, std::string method, std::string target) {
 
 Handler text(std::string reply, Status status = Status::ok) {
     return [reply = std::move(reply), status](Request&, Response& res) -> asio::awaitable<Result> {
-        (void)res.write_header(status);
-        co_return co_await res.write(reply);
+        co_return co_await res.writer(status, ki::mime::text).write(reply);
     };
 }
 
@@ -85,24 +84,24 @@ TEST_CASE("chi TestMuxBasic") {
         },
     });
     m.get("/", [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write("hi " + req.value_or(user_key, ""));
+        co_return co_await res.text("hi " + req.value_or(user_key, ""));
     });
     m.method("GET", "/ping", text("."));
     m.method("GET", "/pingall", text("ping all"));
     m.method("get", "/ping/all", text("ping all"));
     m.get("/ping/all2", text("ping all2"));
     m.head("/ping", [](Request&, Response& res) -> asio::awaitable<Result> {
-        (void)res.set_header("X-Ping", "1");
+        (void)res.headers().set("X-Ping", "1");
         co_return Result{};
     });
     m.post("/ping", text("", Status::created));
     // ki differs: chi first registers "/ping/{id}" with another handler and expects this one to replace it;
     // ki rejects duplicates (see "chi duplicate registrations are rejected").
     m.get("/ping/{id}", [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write("ping one id: " + std::string{req.path_value("id")});
+        co_return co_await res.text("ping one id: " + std::string{req.path_value("id")});
     });
     m.get("/ping/{iidd}/woop", [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write("woop." + std::string{req.path_value("iidd")});
+        co_return co_await res.text("woop." + std::string{req.path_value("iidd")});
     });
     m.handle("/admin/*", text("catchall"));
     REQUIRE(m.errors().empty());
@@ -136,15 +135,15 @@ TEST_CASE("chi TestMuxBasic") {
 TEST_CASE("chi TestMuxMounts") {
     Router r;
     r.get("/{hash}", [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write("/" + std::string{req.path_value("hash")});
+        co_return co_await res.text("/" + std::string{req.path_value("hash")});
     });
     r.route("/{hash}/share", [](Router& sub) {
         sub.get("/", [](Request& req, Response& res) -> asio::awaitable<Result> {
-            co_return co_await res.write("/" + std::string{req.path_value("hash")} + "/share");
+            co_return co_await res.text("/" + std::string{req.path_value("hash")} + "/share");
         });
         sub.get("/{network}", [](Request& req, Response& res) -> asio::awaitable<Result> {
-            co_return co_await res.write("/" + std::string{req.path_value("hash")} + "/share/" +
-                                         std::string{req.path_value("network")});
+            co_return co_await res.text("/" + std::string{req.path_value("hash")} + "/share/" +
+                                        std::string{req.path_value("network")});
         });
     });
     Router m;
@@ -179,7 +178,7 @@ TEST_CASE("chi TestMuxTrailingSlash") {
     Router r;
     r.not_found(text("nothing here", Status::not_found));
     const Handler index = [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write(req.path_value("accountID"));
+        co_return co_await res.text(req.path_value("accountID"));
     };
     Router sub;
     sub.get("/", index);
@@ -198,8 +197,8 @@ TEST_CASE("chi TestMuxNestedNotFound") {
     r.use({with_value(mw_key, "mw")});
     r.get("/hi", text("bye"));
     r.with({with_value(with_key, "with")}).not_found([](Request& req, Response& res) -> asio::awaitable<Result> {
-        (void)res.write_header(Status::not_found);
-        co_return co_await res.write("root 404 " + req.value_or(mw_key, "") + " " + req.value_or(with_key, ""));
+        co_return co_await res.writer(Status::not_found, ki::mime::text)
+            .write("root 404 " + req.value_or(mw_key, "") + " " + req.value_or(with_key, ""));
     });
 
     Router sr1;
@@ -207,8 +206,8 @@ TEST_CASE("chi TestMuxNestedNotFound") {
     sr1.group([](Router& group) {
         group.use({with_value(mw2_key, "mw2")});
         group.not_found([](Request& req, Response& res) -> asio::awaitable<Result> {
-            (void)res.write_header(Status::not_found);
-            co_return co_await res.write("sub 404 " + req.value_or(mw2_key, ""));
+            co_return co_await res.writer(Status::not_found, ki::mime::text)
+                .write("sub 404 " + req.value_or(mw2_key, ""));
         });
     });
     Router sr2;
@@ -338,14 +337,14 @@ Handler describe(std::string prefix, std::vector<std::string> params) {
             out += '/';
             out += req.path_value(param);
         }
-        co_return co_await res.write(out);
+        co_return co_await res.text(out);
     };
 }
 
 Handler with_session(std::string text) {
     return [text = std::move(text)](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write(text + " reqid:" + req.value_or(request_id_key, "") +
-                                     " session:" + req.value_or(session_key, ""));
+        co_return co_await res.text(text + " reqid:" + req.value_or(request_id_key, "") +
+                                    " session:" + req.value_or(session_key, ""));
     };
 }
 
@@ -356,8 +355,8 @@ Handler hub_reply(std::string suffix, std::string param = "hubID") {
             if (suffix.ends_with("/view/")) {
                 out += req.path_value("*");
             }
-            co_return co_await res.write(out + " reqid:" + req.value_or(request_id_key, "") +
-                                         " session:" + req.value_or(session_key, ""));
+            co_return co_await res.text(out + " reqid:" + req.value_or(request_id_key, "") +
+                                        " session:" + req.value_or(session_key, ""));
         };
 }
 
@@ -384,8 +383,8 @@ Router big_mux() {
                 sr3.get("/", hub_reply("/webhooks"));
                 sr3.route("/{webhookID}", [](Router& hook) {
                     hook.get("/", [](Request& req, Response& res) -> asio::awaitable<Result> {
-                        co_return co_await res.write("/hubs/" + std::string{req.path_value("hubID")} + "/webhooks/" +
-                                                     std::string{req.path_value("webhookID")});
+                        co_return co_await res.text("/hubs/" + std::string{req.path_value("hubID")} + "/webhooks/" +
+                                                    std::string{req.path_value("webhookID")});
                     });
                 });
                 const std::vector<Middleware> hook_mw = {[](Handler next) -> Handler {
@@ -419,8 +418,8 @@ TEST_CASE("chi TestMuxWith") {
     r.with({counting(init1, run1), with_value(inline1_key, "yes")})
         .with({counting(init2, run2), with_value(inline2_key, "yes")})
         .get("/inline", [](Request& req, Response& res) -> asio::awaitable<Result> {
-            co_return co_await res.write("inline " + req.value_or(inline1_key, "") + " " +
-                                         req.value_or(inline2_key, ""));
+            co_return co_await res.text("inline " + req.value_or(inline1_key, "") + " " +
+                                        req.value_or(inline2_key, ""));
         });
     REQUIRE(body(r, "GET", "/hi") == "bye");
     REQUIRE(body(r, "GET", "/inline") == "inline yes yes");
@@ -489,7 +488,7 @@ TEST_CASE("chi TestMuxMiddlewareStack") {
            [](Handler next) -> Handler {
                return [next = std::move(next)](Request& req, Response& res) -> asio::awaitable<Result> {
                    if (req.path() == "/ping") {
-                       co_return co_await res.write("pong");
+                       co_return co_await res.text("pong");
                    }
                    co_return co_await next(req, res);
                };
@@ -497,8 +496,8 @@ TEST_CASE("chi TestMuxMiddlewareStack") {
     int handled = 0;
     r.with({counting(inline_init, inline_run)}).get("/", [&](Request& req, Response& res) -> asio::awaitable<Result> {
         ++handled;
-        co_return co_await res.write("inits:" + std::to_string(ctx_init) + " reqs:" + std::to_string(handled) +
-                                     " ctxValue:" + std::to_string(req.value_or(count_key, 0)));
+        co_return co_await res.text("inits:" + std::to_string(ctx_init) + " reqs:" + std::to_string(handled) +
+                                    " ctxValue:" + std::to_string(req.value_or(count_key, 0)));
     });
     r.get("/hi", text("wooot"));
 
@@ -569,14 +568,14 @@ Middleware increase_counter() {
 
 Handler print_counter() {
     return [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write(std::to_string(req.value_or(counter_key, 0)));
+        co_return co_await res.text(std::to_string(req.value_or(counter_key, 0)));
     };
 }
 
 Handler param_reply(std::string prefix, std::string param) {
     return
         [prefix = std::move(prefix), param = std::move(param)](Request& req, Response& res) -> asio::awaitable<Result> {
-            co_return co_await res.write(prefix + std::string{req.path_value(param)});
+            co_return co_await res.text(prefix + std::string{req.path_value(param)});
         };
 }
 
@@ -635,7 +634,7 @@ TEST_CASE("chi TestMuxSubroutes") {
 // chi: TestSingleHandler
 TEST_CASE("chi TestSingleHandler") {
     const Handler h = [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write("hi " + std::string{req.path_value("name")});
+        co_return co_await res.text("hi " + std::string{req.path_value("name")});
     };
     auto request = ki::test::make_request("GET", "/");
     request.route().url_params.add("name", "joe");
@@ -646,11 +645,10 @@ TEST_CASE("chi TestSingleHandler") {
 TEST_CASE("chi TestServeHTTPExistingContext") {
     Router r;
     r.get("/hi", [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write(req.value_or(test_ctx_key, ""));
+        co_return co_await res.text(req.value_or(test_ctx_key, ""));
     });
     r.not_found([](Request& req, Response& res) -> asio::awaitable<Result> {
-        (void)res.write_header(Status::not_found);
-        co_return co_await res.write(req.value_or(test_ctx_key, ""));
+        co_return co_await res.writer(Status::not_found, ki::mime::text).write(req.value_or(test_ctx_key, ""));
     });
 
     auto hi = ki::test::make_request("GET", "/hi");
@@ -755,8 +753,8 @@ TEST_CASE("chi TestMountingSelf") {
 TEST_CASE("chi TestMuxEmptyParams") {
     Router r;
     r.get("/users/{x}/{y}/{z}", [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write(std::string{req.path_value("x")} + "-" + std::string{req.path_value("y")} + "-" +
-                                     std::string{req.path_value("z")});
+        co_return co_await res.text(std::string{req.path_value("x")} + "-" + std::string{req.path_value("y")} + "-" +
+                                    std::string{req.path_value("z")});
     });
     REQUIRE(body(r, "GET", "/users/a/b/c") == "a-b-c");
     REQUIRE(body(r, "GET", "/users///c") == "--c");
@@ -766,7 +764,7 @@ TEST_CASE("chi TestMuxEmptyParams") {
 TEST_CASE("chi TestMuxMissingParams") {
     Router r;
     r.get(R"(/user/{userId:\d+})", [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write("userId = '" + std::string{req.path_value("userId")} + "'");
+        co_return co_await res.text("userId = '" + std::string{req.path_value("userId")} + "'");
     });
     r.not_found(text("nothing here", Status::not_found));
     REQUIRE(r.errors().empty());
@@ -821,8 +819,8 @@ TEST_CASE("chi TestMuxRegexp3") {
 // chi: TestMuxSubrouterWildcardParam
 TEST_CASE("chi TestMuxSubrouterWildcardParam") {
     const Handler h = [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write("param:" + std::string{req.path_value("param")} +
-                                     " *:" + std::string{req.path_value("*")});
+        co_return co_await res.text("param:" + std::string{req.path_value("param")} +
+                                    " *:" + std::string{req.path_value("*")});
     };
     Router r;
     r.get("/bare/{param}", h);
@@ -868,7 +866,7 @@ TEST_CASE("chi TestEscapedURLParams") {
         const bool ok = req.path_value("identifier") == "http://example.com/image.png" &&
                         req.path_value("region") == "full" && req.path_value("size") == "max" &&
                         req.path_value("rotation") == "0";
-        co_return co_await res.write(ok ? "success" : "wrong params");
+        co_return co_await res.text(ok ? "success" : "wrong params");
     });
     REQUIRE(body(m, "GET", "/api/http:%2f%2fexample.com%2fimage.png/full/max/0/color.png") == "success");
 }
@@ -905,7 +903,7 @@ TEST_CASE("chi TestQueryHTTPMethod") {
     r.get("/search", text("get"));
     r.query("/search", [](Request& req, Response& res) -> asio::awaitable<Result> {
         auto data = co_await req.read_all(1024);
-        co_return co_await res.write("query: " + data.value_or(""));
+        co_return co_await res.text("query: " + data.value_or(""));
     });
     r.method("QUERY", "/reports", text("reports"));
     r.handle("/any", text("any"));

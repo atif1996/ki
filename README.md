@@ -3,9 +3,159 @@
 A chi-style router and Go `net/http`-style HTTP server for C++23 coroutines, built on standalone Asio
 and llhttp.
 
-ki has its core request and response types, structured logging, and a chi-compatible router; there is no
-server or middleware yet. See [docs/PLAN.md](docs/PLAN.md) for the design, the phases and the tests that
+ki has a chi-compatible router, an HTTP/1.1 server with time and size limits, file serving, and structured
+logging. Of the middleware, only time and body limits exist yet. See [docs/PLAN.md](docs/PLAN.md) for the design, the phases and the tests that
 define when each phase is done.
+
+**ki supports only HTTP/1.1, without TLS, and expects a load balancer in front of it to handle TLS,** such as an AWS
+Application Load Balancer, nginx, Caddy or Envoy. The load balancer can also offer HTTP/2 to clients, and limits how
+many connections and requests a client may make. Do not expose ki to the internet directly.
+
+## Serving
+
+This program serves the files in `web`, a page, and a report that takes a while to make, until it is told to stop:
+
+```cpp
+ki::Router make_router(asio::thread_pool& pool) {
+    ki::Router router;
+    router.subtree("/", ki::serve_files("web", pool.get_executor()));
+    router.get("/hello/{name}", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
+        co_return co_await res.text("hello " + std::string{req.path_value("name")});
+    });
+    router.with({ki::timeout(std::chrono::seconds{5})}).get("/report", [&pool](ki::Request&, ki::Response& res) -> asio::awaitable<ki::Result> {
+        const auto text = co_await asio::co_spawn(
+            asio::make_strand(pool), []() -> asio::awaitable<std::string> { co_return slow_query(); }, asio::use_awaitable);
+        co_return co_await res.text(text);
+    });
+    return router;
+}
+
+asio::awaitable<void> stop_on_signal(ki::Server server) {
+    asio::signal_set signals{co_await asio::this_coro::executor, SIGINT, SIGTERM};
+    co_await signals.async_wait(asio::use_awaitable);
+    (void)co_await server.shutdown(std::chrono::seconds{10});
+}
+
+int serve(asio::ip::port_type port) {
+    asio::thread_pool pool{4};  // for files and other blocking work
+    asio::io_context io;
+    ki::Server server{make_router(pool), {.on_error = [](const ki::Error& error) {
+                          std::println(stderr, "{} {}", error.message, error.cause.message());
+                      }}};
+    const auto address = server.listen(io.get_executor(), {asio::ip::address_v4::loopback(), port});
+    if (!address) {
+        std::println(stderr, "cannot listen: {}", address.error().cause.message());
+        return 1;
+    }
+    asio::co_spawn(io, stop_on_signal(server), asio::detached);
+    io.run();  // on as many threads as you like
+    return 0;
+}
+```
+
+- **Threads are yours.** `Server` runs on the `io_context` you give it. A handler that blocks holds up other
+  requests, so blocking work goes to an `asio::thread_pool`, as `/report` does. The strand is needed: without it,
+  Asio can cancel the work from another of the pool's threads while it runs. The pool's queue has no limit.
+- **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers and 30 s
+  without a byte moving. `ki::ServerOptions` changes them, and `ki::body_limit(bytes)` changes the body's for a route.
+- **One request per connection.** ki closes each connection after its response, so requests that a proxy sends for
+  different users can never be mixed up. `keep_alive` in `ki::ServerOptions` keeps connections open, which is faster;
+  behind a proxy, make `idle_timeout` longer than the proxy's.
+- **HTTP/1.1 only.** HTTP/1.0 and HTTP/2 are refused. An HTTP/1.0 client could take a response that was cut short for a
+  complete one. The load balancer must therefore speak HTTP/1.1 to ki; for nginx,
+  set `proxy_http_version 1.1`.
+- **Reachable only through the load balancer.** Traffic to ki is not encrypted. Listen on `127.0.0.1` when the proxy is
+  on the same machine, and otherwise on a private network that lets only the load balancer in.
+
+### Responses and errors
+
+`res.writer(status, type)` starts a response with a body, and `res.text(body)` answers 200 with plain text. Returning a
+`ki::Error` answers with its status and its message as plain text.
+
+A handler that takes JSON and answers with JSON. ki has no JSON parser yet, so `parse_study` and `to_json` stand for
+your JSON library:
+
+```cpp
+asio::awaitable<ki::Result> create_study(ki::Request& req, ki::Response& res) {
+    if (!req.has_content_type(ki::mime::json)) {
+        co_return std::unexpected(ki::Error{ki::Status::unsupported_media_type, "send application/json"});
+    }
+    const auto body = co_await req.read_all(std::size_t{1} << 20U);
+    if (!body) {
+        co_return std::unexpected(body.error());  // 413 if it is too large
+    }
+    const auto study = parse_study(*body);  // your JSON library
+    if (!study) {
+        co_return std::unexpected(ki::Error{ki::Status::bad_request, "invalid JSON"});
+    }
+    co_return co_await res.writer(ki::Status::created, ki::mime::json).write(to_json(*study));
+}
+```
+
+A handler for a form that a browser posts. The redirect keeps a page refresh from submitting the form again:
+
+```cpp
+asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
+    if (!req.has_content_type(ki::mime::form)) {
+        co_return std::unexpected(ki::Error{ki::Status::unsupported_media_type, "send a URL-encoded form"});
+    }
+    const auto sent = co_await req.read_form();
+    if (sent.error) {
+        co_return std::unexpected(*sent.error);
+    }
+    const auto name = sent.post_form.get("name");
+    if (!name || name->empty()) {
+        co_return std::unexpected(ki::Error{ki::Status::unprocessable_content, "name is required"});
+    }
+    save(*name);
+    co_return co_await ki::redirect(req, res, "/welcome", ki::Status::see_other);
+}
+```
+
+`read_form` reads URL-encoded forms. It does not read `multipart/form-data`, which browsers use to upload files.
+
+`ki::mime` names common content types; for any other, write `ki::ContentType{"application/zip"}`. To check what a client
+sent, use `req.has_content_type(ki::mime::json)`, which ignores case and parameters such as `charset`. It is only what
+the client claims, so check the body too.
+
+`res.headers()` holds the response's headers, with those that middleware set. `set` replaces the values of a name, `add`
+keeps them, as `Set-Cookie` needs, and `remove` removes them. They can be changed until `res.writer` is called.
+
+For a body in parts, keep the writer:
+
+```cpp
+asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {
+    if (auto set = res.headers().set("Cache-Control", "no-store"); !set) {
+        co_return set;
+    }
+    auto out = res.writer(ki::Status::ok, ki::mime::csv);
+    for (const auto& row : rows()) {
+        if (auto sent = co_await out.write(row); !sent) {
+            co_return sent;  // the client left, or the time ran out
+        }
+    }
+    co_return ki::Result{};
+}
+```
+
+A body always has a content type, because a writer cannot be had without one. Go would guess a missing type, and could
+turn what a user uploaded into a page that runs. For a response without a body, call `res.write_header(status)`.
+`res.set_content_type(type)` states a type when there is no body to send, as for `HEAD`.
+
+### Time limits and cancellation
+
+`req.context()` works as Go's `context.Context`. Work is cancelled when the client leaves or stalls, a time limit
+passes or the server stops: what the handler awaits then fails with an error equal to
+`std::errc::operation_canceled`. Do not compare with `asio::error::operation_aborted`: ki's own operations fail with a
+different copy of it when ki is a Windows DLL.
+
+| Go | ki |
+|---|---|
+| `context.WithTimeout` for a route | `router.with({ki::timeout(5s)}).get(...)`, which answers 503 |
+| `context.WithTimeout` for one call | `co_await timer.async_wait(asio::cancel_after(2s, asio::use_awaitable))` |
+| `ctx.Deadline()` | `req.context().deadline()` |
+| `ctx.Done()`, in work on another thread | `req.context().stop_token()`, copied into the work |
+| `context.Cause(ctx)` | `req.context().cause()` |
 
 ## Passing values through a request
 
@@ -72,6 +222,8 @@ These examples are compiled and run as part of the test suite (`tests/integratio
 
 - A C++23 compiler: GCC 15+ or Clang 21+ on Linux; Apple Clang from Xcode 26.6 on macOS; MSVC 19.52
   (Visual Studio 2026) on Windows
+  - With GCC 15, never combine `co_await` with `&&` or `||` in a loop's condition, as in
+    `while (more && co_await next())`: GCC runs the `co_await` even when `more` is false. An `if` is safe.
 - CMake 3.25+
 - Conan 2 (primary) or vcpkg (manifest mode)
 
@@ -108,7 +260,7 @@ ctest --preset vcpkg-release
 
 ```cmake
 find_package(ki CONFIG REQUIRED)
-target_link_libraries(app PRIVATE ki::ki ki::log)     # the HTTP types and router; structured logging
+target_link_libraries(app PRIVATE ki::ki ki::log)     # the HTTP types, router and server; structured logging
 target_link_libraries(app_tests PRIVATE ki::test)     # the Recorder, for tests only
 ```
 
@@ -123,6 +275,8 @@ import ki;        // link ki::ki_module
 import ki.log;    // link ki::log_module
 import ki.test;   // link ki::test_module
 ```
+
+The server, file serving, `ki::timeout` and `ki::body_limit` are available only from the headers.
 
 The build decides whether to make them. With `KI_MODULES=AUTO`, the default, CMake compiles a module that
 exports an Asio coroutine and a file that imports it, and builds ki's modules only if that works; otherwise it
@@ -150,13 +304,14 @@ public headers under `<prefix>/include/ki/`.
 
 | Directory | Library | Include as |
 |---|---|---|
-| `ki/` | `ki::ki`: the HTTP types and the router | `<ki/router.hpp>`, or `<ki/ki.hpp>` for everything |
+| `ki/` | `ki::ki`: the HTTP types, the router and the server | `<ki/router.hpp>`, or `<ki/ki.hpp>` for everything |
 | `ki/log/` | `ki::log`: structured logging | `<ki/log/log.hpp>` |
 | `ki/test/` | `ki::test`: the Recorder for testing handlers | `<ki/test/recorder.hpp>` |
 
 - Unit tests sit next to the code they test, as `*.test.cpp`.
 - `tests/conformance` holds the ported chi and Go router suites, and `tests/integration` the tests that use
   several libraries together.
+- `tests/fuzz` holds the fuzzers of what clients send, built with `-DKI_BUILD_FUZZERS=ON` and Clang.
 - `tests/consumer` is a separate project built against the installed package; `conan create` runs it.
 - `ki/detail/` holds private headers and sources, which are not installed.
 
@@ -173,6 +328,7 @@ container. It uses Apple's [container](https://github.com/apple/container) (`bre
 python3 scripts/linux_check.py                  # both compilers
 python3 scripts/linux_check.py --compiler gcc-15
 python3 scripts/linux_check.py --engine docker  # skip Apple's container
+python3 scripts/linux_check.py --sanitizers     # the sanitizers and the fuzzers instead
 ```
 
 The two engines keep separate images and Conan cache volumes, so the first run on each builds the
@@ -182,7 +338,7 @@ dependencies.
 
 ```sh
 git ls-files '*.cpp' '*.cppm' '*.hpp' | xargs clang-format --dry-run --Werror   # CI pins clang-format 22.1.8
-python3 scripts/ci_checks.py policy       # no throw or substr in library code
+python3 scripts/ci_checks.py policy       # what library code may not use, such as throw
 python3 scripts/ci_checks.py versions     # CMakeLists.txt, vcpkg.json and the Conan recipe agree
 python3 scripts/ci_checks.py deps         # no forbidden dependencies
 python3 scripts/ci_checks.py consumers --deps build/Release/generators --shared

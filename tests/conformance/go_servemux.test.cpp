@@ -190,8 +190,7 @@ using ki::Response;
 using ki::Result;
 
 Handler write_query() {
-    return
-        [](Request& req, Response& res) -> asio::awaitable<Result> { co_return co_await res.write(req.raw_query()); };
+    return [](Request& req, Response& res) -> asio::awaitable<Result> { co_return co_await res.text(req.raw_query()); };
 }
 
 ki::test::Recorded fetch(const ki::Handler& handler, std::string method, std::string target) {
@@ -218,7 +217,7 @@ TEST_CASE("subtree redirects the bare path with 307 and keeps the query") {
     r.subtree("/testTwo/", write_query());
     r.handle("/testThree", write_query());
     r.subtree("/testThree/", [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write(std::string{req.raw_query()} + ":bar");
+        co_return co_await res.text(std::string{req.raw_query()} + ":bar");
     });
     REQUIRE(r.errors().empty());
 
@@ -281,7 +280,7 @@ TEST_CASE("a subtree pattern must end in a slash, and a later route replaces its
 TEST_CASE("HostRouter routes by host, falling back for other hosts") {
     const auto reply = [](std::string text) -> Handler {
         return [text = std::move(text)](Request&, Response& res) -> asio::awaitable<Result> {
-            co_return co_await res.write(text);
+            co_return co_await res.text(text);
         };
     };
     Router defaults;
@@ -319,6 +318,40 @@ TEST_CASE("HostRouter routes by host, falling back for other hosts") {
 
 // T2.20 (go: TestStripPortFromHost). ki rejects a host with a port at registration instead of keeping a
 // pattern that can never match.
+TEST_CASE("HostRouter refuses changes once frozen, and so do the routers it was given") {
+    ki::HostRouter hosts;
+    ki::Router inner;
+    hosts.route("a.example", inner);
+    hosts.freeze();
+    const auto nothing = [](ki::Request&, ki::Response&) -> asio::awaitable<ki::Result> { co_return ki::Result{}; };
+    hosts.route("b.example", nothing);
+    hosts.fallback(nothing);
+    REQUIRE(hosts.errors().size() == 2);
+    REQUIRE(inner.errors().empty());
+    inner.get("/", nothing);
+    REQUIRE(inner.errors().size() == 1);
+}
+
+TEST_CASE("HostRouter reports the errors of each router it uses once") {
+    ki::Router broken;
+    broken.get("no-slash", named("never"));
+    REQUIRE(broken.errors().size() == 1);
+
+    ki::HostRouter hosts;
+    hosts.route("a.example", broken);
+    hosts.route("b.example", broken);
+    hosts.fallback(broken);
+    REQUIRE(hosts.errors().size() == 1);
+
+    ki::HostRouter refused;
+    refused.route("a.example:80", broken);
+    REQUIRE(refused.errors().size() == 1);  // the host's own
+    refused.fallback(broken);
+    REQUIRE(refused.errors().size() == 2);
+    refused.fallback(named("other"));
+    REQUIRE(refused.errors().size() == 1);
+}
+
 TEST_CASE("HostRouter ignores the port and the case of the host") {
     ki::HostRouter hosts;
     hosts.route("example.com", named("ok"));
@@ -350,7 +383,7 @@ TEST_CASE("HostRouter wildcards, duplicates and unknown hosts") {
 // T2.21 (go: TestStripPrefix, TestStripPrefixNotModifyRequest)
 TEST_CASE("strip_prefix removes a decoded prefix and leaves the request unchanged") {
     const Handler show = [](Request& req, Response& res) -> asio::awaitable<Result> {
-        co_return co_await res.write(req.route().route_path);
+        co_return co_await res.text(req.route().route_path);
     };
     const auto h = ki::strip_prefix("/foo/bar", show);
     REQUIRE(fetch(h, "GET", "/foo/bar/qux").body == "/qux");
@@ -405,7 +438,7 @@ TEST_CASE("redirect bodies, escaped paths and header injection") {
     const auto redirect_to = [](std::string url, Status status, bool preset_type = false) -> Handler {
         return [url = std::move(url), status, preset_type](Request& req, Response& res) -> asio::awaitable<Result> {
             if (preset_type) {
-                (void)res.set_header("Content-Type", "application/test");
+                (void)res.set_content_type(ki::ContentType{"application/test"});
             }
             co_return co_await ki::redirect(req, res, url, status);
         };

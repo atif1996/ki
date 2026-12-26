@@ -30,7 +30,7 @@ inline ki::Handler named(std::string name) {
             body += '=';
             body += i < params.values.size() ? params.values[i] : std::string{};
         }
-        co_return co_await res.write(body);
+        co_return co_await res.text(body);
     };
 }
 

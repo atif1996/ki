@@ -4,6 +4,7 @@
 #include <ki/error.hpp>
 #include <ki/export.hpp>
 #include <ki/headers.hpp>
+#include <ki/mime.hpp>
 #include <ki/query.hpp>
 #include <ki/route_context.hpp>
 #include <ki/transport.hpp>
@@ -12,8 +13,10 @@
 #include <asio/awaitable.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -75,6 +78,9 @@ public:
 
     [[nodiscard]] Headers& headers() noexcept { return headers_; }
     [[nodiscard]] const Headers& headers() const noexcept { return headers_; }
+    // has_content_type reports whether the client says its body is of this type. Case and parameters, such as charset,
+    // do not count. A missing or malformed Content-Type is of no type.
+    [[nodiscard]] KI_EXPORT bool has_content_type(ContentType type) const;
 
     [[nodiscard]] Context& context() noexcept { return context_; }
     [[nodiscard]] const Context& context() const noexcept { return context_; }
@@ -99,6 +105,10 @@ public:
     bool with(const ContextKey<T>& key, F&& f) const {
         return context_.with(key, std::forward<F>(f));
     }
+
+    // limit_body makes read fail with Status::content_too_large once the body exceeds limit bytes, or at once when
+    // its Content-Length does. The server sets ServerOptions::max_body; ki::body_limit changes it for a route.
+    void limit_body(std::uint64_t limit) noexcept { body_limit_ = limit; }
 
     // read fills buffer with the next bytes of the body and returns how many it wrote; 0 means the body ended.
     KI_EXPORT asio::awaitable<std::expected<std::size_t, Error>> read(std::span<std::byte> buffer);
@@ -127,6 +137,8 @@ private:
     Context context_{};
     RouteContext route_{};
     std::unique_ptr<detail::BodySource> body_{};
+    std::uint64_t body_limit_ = std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t body_read_ = 0;
 };
 
 }  // namespace ki

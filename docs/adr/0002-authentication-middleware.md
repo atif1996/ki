@@ -1,6 +1,5 @@
 # ADR 0002: Authentication and authorization middleware
 
-- Status: accepted
 - Date: 2026-10-31
 - Plan: Phase 3 (T3.12, T3.13) and Phase 4 (T4.14 - T4.21)
 

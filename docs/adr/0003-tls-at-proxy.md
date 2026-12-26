@@ -1,6 +1,5 @@
 # ADR 0003: TLS terminated by a proxy in v1
 
-- Status: accepted
 - Date: 2026-10-31
 - Plan: Phase 3 (T3.15), Later (in-process TLS)
 

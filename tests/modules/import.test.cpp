@@ -36,6 +36,8 @@ TEST_CASE("a router built through the module routes a request") {
     REQUIRE(out.body == "hello ada");
     REQUIRE(ki::reason_phrase(ki::Status::not_found) == "Not Found");
     REQUIRE_FALSE(ki::version().empty());
+    REQUIRE(ki::mime::json.view() == "application/json");
+    REQUIRE_FALSE(request.has_content_type(ki::ContentType{"text/csv"}));
 }
 
 TEST_CASE("a logger built through the module writes a record") {

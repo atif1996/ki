@@ -114,20 +114,17 @@ asio::awaitable<Result> redirect(Request& req, Response& res, std::string_view u
     target = hex_escape_non_ascii(target);
 
     const bool had_content_type = res.headers().contains("Content-Type");
-    if (auto location = res.set_header("Location", target); !location) {
+    if (auto location = res.headers().set("Location", target); !location) {
         co_return location;
     }
-    if (!had_content_type && (req.method() == "GET" || req.method() == "HEAD")) {
-        (void)res.set_header("Content-Type", "text/html; charset=utf-8");
-    }
-    if (auto written = res.write_header(status); !written) {
-        co_return written;
-    }
     if (!had_content_type && req.method() == "GET") {
-        co_return co_await res.write("<a href=\"" + html_escape(target) + "\">" + std::string{reason_phrase(status)} +
-                                     "</a>.\n\n");
+        co_return co_await res.writer(status, mime::html)
+            .write("<a href=\"" + html_escape(target) + "\">" + std::string{reason_phrase(status)} + "</a>.\n\n");
     }
-    co_return Result{};
+    if (!had_content_type && req.method() == "HEAD") {
+        (void)res.set_content_type(mime::html);
+    }
+    co_return res.write_header(status);
 }
 
 }  // namespace ki

@@ -44,8 +44,8 @@ internally. The guarantee is that ki never *throws* for expected conditions, not
 
 | Area | Decision |
 |---|---|
-| I/O | Standalone Asio 1.38.2, C++20 coroutines, one `io_context` per core. |
-| HTTP/1.1 parsing | llhttp (handles pipelined input). Not Boost.Beast. Until the server arrives no library links it; a test keeps it proven on every platform. |
+| I/O | Standalone Asio 1.38.2, C++20 coroutines. The application owns the `io_context` and its threads; each connection has its own strand. See [ADR 0004](adr/0004-serving-connections.md). |
+| HTTP/1.1 parsing | llhttp (handles pipelined input). Not Boost.Beast. |
 | Copying | Minimal copying: pass `std::string_view`, move rather than copy, avoid copies that serve no purpose. There is no zero-copy goal: where avoiding a copy would make an API harder to use or open the door to dangling views, ki copies. Performance work is driven by the Phase 7 benchmarks, not done speculatively. |
 | JSON / BSON | Glaze, optional (`ki::json`), behind a Conan option and vcpkg feature. Exception-free; also covers BSON, CBOR, MessagePack. Pin the same version in both package managers (Conan Center has 8.4.0, vcpkg has 9.0.0 — use a vcpkg `overrides` entry). |
 | Pattern grammar | chi's grammar is the base, so chi route tables port: `{name}`, params sharing a segment with literals (`{id}.json`, `{file}.{ext}`, `{id}-{aux}`), regex constraints (`{id:[0-9]+}`), trailing `*`, and an optional method prefix (`"GET /path"`). Go's `{name...}` is a named catch-all. Parameter names follow Go's rules, and pattern errors report Go's offsets. Go's `{$}` is not supported: ki routes are exact by default, so it has nothing to disable. Host matching lives in a separate `HostRouter`, not in the pattern. |
@@ -62,7 +62,7 @@ internally. The guarantee is that ki never *throws* for expected conditions, not
 | Request and Response | Concrete classes, not interfaces. The transport (HTTP/1.1 connection, test recorder, later HTTP/2) sits behind `ki::detail::ResponseTransport` / `BodySource`. Response always tracks status, bytes written and state, so middleware never wraps it. |
 | Handler type | `std::function<asio::awaitable<Result>(Request&, Response&)>`. `std::move_only_function` was planned but libc++ does not ship it yet; handlers needing move-only state hold it through `std::shared_ptr`. Revisit when libc++ ships it. |
 | Request values | `ki::ContextKey<T>` identified by name (works across shared libraries, may be declared `inline` in a header), with a compile-time type fingerprint so a name reused with another type reads as absent. Accessed through `req.set` / `get` / `value_or` / `with`. |
-| Cancellation | Every root coroutine ki spawns disables Asio's `throw_if_cancelled`, which otherwise makes each `co_await` after a cancellation throw. Cancellation reaches handlers only as `operation_aborted` error codes. |
+| Cancellation | Every root coroutine ki spawns disables Asio's `throw_if_cancelled`, which otherwise makes each `co_await` after a cancellation throw. Cancellation reaches handlers only as error codes equal to `std::errc::operation_canceled`. |
 | C++ modules | Headers are the interface. Each library also has a module that re-exports its header API (`import ki;`, `ki.log`, `ki.test`), built as a separate static target (`ki::ki_module`, ...) so header users never depend on module support. `KI_MODULES=AUTO` compiles a module exporting an Asio coroutine at configure time and builds the modules only if it works; elsewhere the build falls back to headers. In December 2026 the check passes on Clang 19, 21 and 23 and fails on Apple Clang 21 and GCC 14, 15 and 16.2. CI builds modules on Clang 21 and checks the fallback on GCC 15. |
 | Version source | `project(ki VERSION …)` in `CMakeLists.txt`. The Conan recipe reads it; `vcpkg.json` duplicates it and T0.9 catches drift. |
 | License | MPL-2.0: changes to ki's files stay open, programs using ki may carry any license, and static linking, templates and modules impose nothing further (LGPL's relinking rule would). Ported chi, go-radix and Go code keeps its notices in `LICENSE-THIRD-PARTY.md`. |
@@ -154,13 +154,13 @@ Phase 5 (T5.18), where the server fires its connection events.
 | ID | Test | Passes when |
 |---|---|---|
 | T1.1 | Implicit 200 | First body write with no explicit status sends 200 |
-| T1.2 | Headers lock | `set_header` after headers are sent returns an error; headers unchanged |
+| T1.2 | Headers lock | Changing a header after the headers are sent returns an error; headers unchanged |
 | T1.3 | Duplicate status | A second `write_header` is a no-op and is reported, not thrown |
 | T1.4 | Header validation | A name with a non-token character, or a value containing CR, LF or NUL, is rejected with an error |
 | T1.5 | Context map | Typed set/get on a request; a missing key yields no value; values do not leak between requests |
 | T1.6 | Result propagation | An `unexpected` returned by a handler reaches the outermost middleware unchanged |
 | T1.7 | Recorder | Captures status, headers and body; runs a handler to completion without a socket |
-| T1.8 | Cancellation | The recorder can cancel a running handler; the handler observes `operation_aborted` and returns |
+| T1.8 | Cancellation | The recorder can cancel a running handler; the handler observes `std::errc::operation_canceled` and returns |
 | T1.9 | Exception neutrality | A handler that throws through the recorder leaves the recorder and response in a valid, inspectable state |
 | T1.10 | Log level filtering | A call below the active level performs no formatting (a counting formatter is never invoked) |
 | T1.11 | Structured log output | The JSON sink emits one valid JSON object per record that parses back with matching fields; the text sink emits quoted `key=value` pairs |
@@ -183,7 +183,7 @@ Parsing is lazy (on first access) and done once per request; parse errors are re
 | T1.21 | Request-target forms | Origin form splits path and query at the first `?`; absolute form is accepted (proxy requests); authority form only for CONNECT; `*` only for OPTIONS; the raw path is kept alongside the decoded path; invalid percent-escapes, control characters and NUL are rejected with 400 | `TestParseRequestURI`, `TestRequestURI`, `TestRejectControlCharacters`, `TestReadRequest`, `TestReadRequest_Bad`, `TestReadRequestErrors` |
 | T1.22 | Query values | `?a=1&a=2&b=&c` gives `a=[1,2]`, `b=[""]`, `c=[""]`; repeated values keep their order; `+` and `%20` decode to space and `%2B` to `+`; keys are decoded too; an empty or absent query yields no values | `TestParseQuery`, `TestQueryValues`, `TestQuery`, `TestUnescape` |
 | T1.23 | Malformed query | An invalid escape (`%zz`) returns an error naming the bad pair, and the valid pairs remain readable; `;` is not a separator and returns an error, as in Go since 1.17, unless an opt-in AllowQuerySemicolons middleware is used | `TestParseQuery` (error cases), `TestQuerySemicolon`, `TestParseFormSemicolonSeparator` |
-| T1.24 | Query and target limits | More than 10,000 parameters returns an error (Go's default `urlmaxqueryparams`), configurable; a request target over the configured length gets 414 | `TestParseQueryLimits` |
+| T1.24 | Query and target limits | More than 10,000 parameters returns an error (Go's default `urlmaxqueryparams`), configurable; a request target over the configured length gets 414 (REQ-KISERVE-011) | `TestParseQueryLimits` |
 | T1.25 | Query API | `get` returns the first value, `get_all` every value, `has` presence; returned views stay valid while the values live, including after the container is moved or copied; typed access (`get_as<int>("page")`, and `path_value<int>("id")` with the router in T2.23) returns an error for missing, non-numeric or out-of-range input | — |
 | T1.26 | Escaping round trip | Query and path escaping used by redirects and URL building round-trips every byte value; encoding sorts keys deterministically | `TestEncodeQuery`, `TestQueryEscape`, `TestPathEscape` |
 | T1.27 | URL-encoded form bodies | For POST, PUT and PATCH with `application/x-www-form-urlencoded`, `form()` merges body and query with body values first and `post_form()` holds the body only; other methods and unknown content types parse the query only, without error; the form body is capped (Go's 10 MB default, configurable); a parse error leaves the form empty but initialised | `TestParseFormQuery`, `TestParseFormQueryMethods`, `TestPostQuery`, `TestParseFormUnknownContentType`, `TestParseFormInitializeOnError` |
@@ -244,7 +244,7 @@ ServeMux cleaning paths, which ki leaves to the CleanPath middleware (Phase 3, T
 | T3.3 | Logger | Writes an access-log record through `ki::log` with the request-scoped logger: method, path, route pattern, status, bytes, duration, request ID; control characters escaped | `TestRequestLogger` |
 | T3.11 | Metrics (RED) | See the RED table below | — |
 | T3.4 | Recoverer | A throwing handler becomes a 500 through the router's error handler; an abort-style failure is not swallowed | `TestRecoverer*` |
-| T3.5 | Timeout | A handler exceeding the deadline is cancelled and a 503 is produced; a handler under the deadline is unaffected | — |
+| T3.5 | Timeout | Done: `ki::timeout`, REQ-KISERVE-023 | — |
 | T3.6 | Heartbeat | Answers the configured path before routing | — |
 | T3.7 | StripSlashes / RedirectSlashes / CleanPath | chi cases pass, including the backslash open-redirect case; CleanPath also passes Go's path-cleaning cases (`//`, `/./`, `/../`, leading slashes) and leaves CONNECT requests untouched | chi: `strip_test.go`, `TestCleanPath`; go: `TestCleanPath`, `TestMuxRedirectLeadingSlashes` |
 | T3.8 | GetHead | HEAD routed to GET handlers with no body written; matches Go's automatic HEAD-for-GET behaviour | chi: `TestGetHead`; go: `TestMatchingMethods` (HEAD cases) |
@@ -317,31 +317,14 @@ none of their dependencies.
 
 ### Phase 5 — server
 
-Deliverables: listener, connection coroutine, llhttp wrapper, per-connection arena, timeouts,
-graceful shutdown, `ConnState` hooks. Tests are black-box over loopback.
+Done, and stated in [requirements/serve.md](requirements/serve.md), with file serving and the request context's
+deadline and cancellation, except the tests below. They and T6.8's targets other than the HTTP parser remain.
 
 | ID | Test | Passes when |
 |---|---|---|
-| T5.1 | Keep-alive | 1,000 sequential requests on one connection all succeed |
-| T5.2 | Pipelining | 100 pipelined requests sent in one write return 100 responses in order |
-| T5.3 | `Expect: 100-continue` | `100 Continue` is sent only when the handler first reads the body |
-| T5.4 | Chunked | Chunked request bodies are decoded; streamed responses are chunked when length is unknown |
-| T5.5 | HEAD | No body bytes on the wire |
-| T5.6 | Limits | Headers over the limit → 431; header count over the limit → 431; body over the limit → 413; connection closed afterwards |
-| T5.7 | Read-header timeout | A client that stops mid-headers is disconnected within timeout + 100 ms |
-| T5.8 | Idle timeout | An idle keep-alive connection is closed within timeout + 100 ms |
-| T5.9 | Write timeout | A client that stops reading is disconnected within timeout + 100 ms |
-| T5.10 | Graceful shutdown | With one 200 ms request in flight: new connections are refused, the in-flight response is delivered, idle connections close, shutdown returns before its deadline |
-| T5.11 | Forced shutdown | A handler that never finishes is cancelled when the shutdown deadline expires |
-| T5.12 | Disconnect cancels | Closing the client socket mid-handler makes the handler observe `operation_aborted` within 50 ms |
-| T5.13 | Throw isolation | A throwing handler with no Recoverer closes only its own connection; a concurrent connection is still served; the process stays up |
-| T5.14 | Multi-core | With N `io_context` threads, 10,000 concurrent connections are served without errors |
 | T5.15 | Allocation count | Allocations per steady-state plaintext request are measured and reported next to the Go reference's |
 | T5.16 | Close and reject reasons | Each timeout, limit and smuggling case in Phases 5 and 6 fires the observer with the matching reason, and the Prometheus close/reject counters increment accordingly |
-| T5.17 | Host header | An HTTP/1.1 request with a missing, duplicated or invalid `Host` gets 400 and the connection is closed; CONNECT targets are accepted in authority form (go: `TestServerValidatesHostHeader`, `TestRequestBadHostHeader`) |
 | T5.18 | Observer hooks | Each connection and request lifecycle event (connection accepted, closed with reason, request started, finished, rejected with reason) fires exactly once, in order, with correct fields, over a loopback server and through the recorder. Moved from Phase 1, where no connection events exist yet |
-
-Done when: all T5 tests pass on L M W, timing tests pass 100 consecutive runs without flaking.
 
 ### Phase 6 — security and memory safety
 

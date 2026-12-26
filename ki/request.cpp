@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
+#include <memory>
 
 namespace ki {
 namespace {
@@ -79,6 +81,14 @@ std::expected<std::string, Error> media_type(std::string_view value) {
     }
 }
 
+// declared_length is the body's Content-Length, or 0 when there is none to go by.
+std::uint64_t declared_length(const Headers& headers) noexcept {
+    const auto text = headers.get("Content-Length").value_or("");
+    std::uint64_t length = 0;
+    const auto [end, error] = std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), length);
+    return error == std::errc{} ? length : 0;
+}
+
 }  // namespace
 
 Request::Request(std::string method, std::string target, Headers headers, std::unique_ptr<detail::BodySource> body)
@@ -128,11 +138,33 @@ const QueryValues& Request::query() const { return parsed_query().values; }
 
 const std::optional<Error>& Request::query_error() const { return parsed_query().error; }
 
+bool Request::has_content_type(ContentType type) const {
+    const auto sent = headers_.get("Content-Type");
+    if (!sent) {
+        return false;
+    }
+    const auto actual = media_type(*sent);
+    const auto wanted = media_type(type.view());
+    return actual && wanted && *actual == *wanted;
+}
+
 asio::awaitable<std::expected<std::size_t, Error>> Request::read(std::span<std::byte> buffer) {
     if (!body_) {
         co_return std::size_t{0};
     }
-    co_return co_await body_->read(buffer);
+    const auto too_large =
+        std::unexpected(Error{.status = Status::content_too_large, .message = "request body too large"});
+    if (body_read_ == 0 && declared_length(headers_) > body_limit_) {
+        co_return too_large;
+    }
+    auto n = co_await body_->read(buffer);
+    if (n) {
+        body_read_ += *n;
+        if (body_read_ > body_limit_) {
+            co_return too_large;
+        }
+    }
+    co_return n;
 }
 
 asio::awaitable<std::expected<std::string, Error>> Request::read_all(std::size_t limit) {
@@ -169,7 +201,7 @@ asio::awaitable<ParsedForm> Request::read_form(FormOptions options) {
             auto type = media_type(*content_type);
             if (!type) {
                 record(std::move(type.error()));
-            } else if (*type == "application/x-www-form-urlencoded") {
+            } else if (*type == mime::form.view()) {
                 auto body = co_await read_all(options.max_body);
                 if (!body) {
                     record(std::move(body.error()));
