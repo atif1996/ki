@@ -1,6 +1,5 @@
 #include <ki/response.hpp>
 
-#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -8,49 +7,25 @@ namespace ki {
 
 Response::Response(std::unique_ptr<detail::ResponseTransport> transport) : transport_{std::move(transport)} {}
 
-Result Response::require_pending(std::string_view action) const {
-    if (state_ != State::headers_pending) {
-        return std::unexpected(Error{.message = std::string{action} + " after the response headers were fixed"});
-    }
-    return {};
+void Response::fix_headers() noexcept {
+    state_ = State::headers_fixed;
+    headers_.fields_.fixed = true;
 }
 
-Result Response::remove_header(std::string_view name) {
-    if (auto pending = require_pending("remove_header"); !pending) {
-        return pending;
-    }
-    headers_.remove(name);
-    return {};
-}
-
-bool Response::is_set_cookie(std::string_view name) noexcept {
-    return std::ranges::equal(name, std::string_view{"set-cookie"}, [](char c, char lower) {
-        return c == lower || (c >= 'A' && c <= 'Z' && c - 'A' + 'a' == lower);
-    });
-}
-
-Result Response::replace_headers(Headers headers) {
-    if (auto pending = require_pending("set_headers"); !pending) {
-        return pending;
-    }
-    headers_ = std::move(headers);
-    return {};
-}
-
-Result Response::set_content_type(ContentType type) { return set_headers({{"Content-Type", type.view()}}); }
+Result Response::set_content_type(ContentType type) { return headers_.set("Content-Type", type.view()); }
 
 Result Response::write_header(Status status) {
-    if (auto pending = require_pending("write_header"); !pending) {
-        return pending;
+    if (state_ != State::headers_pending) {
+        return std::unexpected(Error{.message = "the response headers were already fixed"});
     }
     status_ = status;
-    state_ = State::headers_fixed;
+    fix_headers();
     return {};
 }
 
 asio::awaitable<Result> Response::send_head() {
     if (state_ == State::headers_pending) {
-        state_ = State::headers_fixed;
+        fix_headers();
     }
     if (head_sent_) {
         co_return Result{};

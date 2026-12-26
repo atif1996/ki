@@ -386,12 +386,12 @@ asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, co
     bool sent = false;
     Response response{std::make_unique<Writer>(*this, head.method == "HEAD", keep_alive, sent)};
     // Headers from middleware still apply, but not those that described the response being replaced.
-    (void)response.set_headers(prepared);
+    response.headers() = prepared;
     for (const auto* name : {"Content-Length", "Content-Encoding", "Content-Range", "Accept-Ranges", "ETag",
                              "Last-Modified", "Cache-Control"}) {
-        (void)response.remove_header(name);
+        response.headers().remove(name);
     }
-    (void)response.set_headers({{"X-Content-Type-Options", "nosniff"}});
+    (void)response.headers().set("X-Content-Type-Options", "nosniff");
     const auto code = static_cast<unsigned>(error.status);
     auto out = response.writer(code >= 400 && code <= 599 ? error.status : Status::internal_server_error, mime::text);
     const std::string body{error.message.empty() ? reason_or_unnamed(response.status()) : error.message};

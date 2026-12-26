@@ -401,7 +401,7 @@ TEST_CASE("a time limit ends a response to a client that stopped receiving", "[R
 TEST_CASE("a response cut by a time limit never looks complete", "[REQ-KISERVE-006][REQ-KISERVE-023]") {
     TestServer server{[](Request& req, Response& res) -> Task {
                           if (req.path() == "/length") {
-                              (void)res.set_headers({{"Content-Length", "100000000"}});
+                              (void)res.headers().set("Content-Length", "100000000");
                           }
                           auto out = res.writer(ki::Status::ok, ki::mime::binary);
                           // Ignores that its writes fail.

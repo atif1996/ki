@@ -114,7 +114,7 @@ asio::awaitable<Result> redirect(Request& req, Response& res, std::string_view u
     target = hex_escape_non_ascii(target);
 
     const bool had_content_type = res.headers().contains("Content-Type");
-    if (auto location = res.set_headers({{"Location", target}}); !location) {
+    if (auto location = res.headers().set("Location", target); !location) {
         co_return location;
     }
     if (!had_content_type && req.method() == "GET") {

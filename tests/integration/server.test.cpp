@@ -234,7 +234,7 @@ TEST_CASE("responses that have no body send none", "[REQ-KISERVE-004]") {
 
 TEST_CASE("a response that does not match its Content-Length is cut short", "[REQ-KISERVE-004]") {
     TestServer server{[](Request& req, Response& res) -> Task {
-        (void)res.set_headers({{"Content-Length", "10"}});
+        (void)res.headers().set("Content-Length", "10");
         auto out = res.writer(ki::Status::ok, ki::mime::binary);
         (void)co_await out.write("12345");
         if (req.path() == "/more") {
@@ -275,8 +275,8 @@ TEST_CASE("100 Continue is sent when the handler first reads the body", "[REQ-KI
 
 TEST_CASE("a handler's error is answered with its status and message", "[REQ-KISERVE-006]") {
     TestServer server{[](Request& req, Response& res) -> Task {
-        (void)res.set_headers({{"X-Kept", "yes"}});
-        (void)res.set_headers({{"ETag", "\"1\""}});
+        (void)res.headers().set("X-Kept", "yes");
+        (void)res.headers().set("ETag", "\"1\"");
         auto out = res.writer(ki::Status::ok, ki::mime::binary);
         (void)co_await out.write("part of the answer");
         if (req.path() == "/plain") {

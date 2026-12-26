@@ -63,17 +63,11 @@ parameters shall not matter. A missing or malformed declaration shall match no t
 
 **Verification:** test.
 
-### REQ-KISERVE-036 — Setting headers
+### REQ-KISERVE-036 — Response headers
 
-A handler shall be able to set one or more response headers in one call, replacing earlier values of the same names,
-except as REQ-KISERVE-037 says. A name given more than once shall be sent once for each value. If one is invalid, or
-the headers were already fixed, none shall be set.
-
-**Verification:** test.
-
-### REQ-KISERVE-037 — Cookies
-
-A `Set-Cookie` header that a handler or middleware sets shall not replace those set before it.
+Until the headers of a response are fixed, handlers and middleware shall be able to read, add, replace and remove them,
+including those that others set, and to give a name several values. An invalid header, or a change after they were fixed,
+shall be refused and change nothing.
 
 **Verification:** test.
 

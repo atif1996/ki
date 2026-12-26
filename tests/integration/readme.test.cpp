@@ -108,9 +108,7 @@ asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
 }
 
 asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {
-    if (auto set = res.set_headers(
-            {{"Cache-Control", "no-store"}, {"Content-Disposition", "attachment; filename=\"rows.csv\""}});
-        !set) {
+    if (auto set = res.headers().set("Cache-Control", "no-store"); !set) {
         co_return set;
     }
     auto out = res.writer(ki::Status::ok, ki::mime::csv);

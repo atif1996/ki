@@ -118,15 +118,14 @@ asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
 sent, use `req.has_content_type(ki::mime::json)`, which ignores case and parameters such as `charset`. It is only what
 the client claims, so check the body too.
 
-For a body in parts, keep the writer. Set any other headers first with `res.set_headers`, which takes a list, a
-`std::map`, or a `std::multimap` or `std::vector` of pairs for a header with several values. It replaces the values set
-before for the same names, except for `Set-Cookie`, where each one is another cookie:
+`res.headers()` holds the response's headers, with those that middleware set. `set` replaces the values of a name, `add`
+keeps them, as `Set-Cookie` needs, and `remove` removes them. They can be changed until `res.writer` is called.
+
+For a body in parts, keep the writer:
 
 ```cpp
 asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {
-    if (auto set = res.set_headers(
-            {{"Cache-Control", "no-store"}, {"Content-Disposition", "attachment; filename=\"rows.csv\""}});
-        !set) {
+    if (auto set = res.headers().set("Cache-Control", "no-store"); !set) {
         co_return set;
     }
     auto out = res.writer(ki::Status::ok, ki::mime::csv);

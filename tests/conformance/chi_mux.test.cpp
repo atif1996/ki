@@ -91,7 +91,7 @@ TEST_CASE("chi TestMuxBasic") {
     m.method("get", "/ping/all", text("ping all"));
     m.get("/ping/all2", text("ping all2"));
     m.head("/ping", [](Request&, Response& res) -> asio::awaitable<Result> {
-        (void)res.set_headers({{"X-Ping", "1"}});
+        (void)res.headers().set("X-Ping", "1");
         co_return Result{};
     });
     m.post("/ping", text("", Status::created));

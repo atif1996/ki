@@ -161,7 +161,7 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
     Result set{};
     const auto header = [&](std::string_view name, std::string_view value) {
         if (set) {
-            set = res.set_headers({{name, value}});
+            set = res.headers().set(name, value);
         }
     };
     header("ETag", etag);
@@ -302,7 +302,7 @@ Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor
     return [folder = std::move(folder), executor = std::move(executor), options = std::move(options)](
                Request& req, Response& res) -> asio::awaitable<Result> {
         if (req.method() != "GET" && req.method() != "HEAD") {
-            (void)res.set_headers({{"Allow", "GET, HEAD"}});
+            (void)res.headers().set("Allow", "GET, HEAD");
             co_return std::unexpected(Error{.status = Status::method_not_allowed});
         }
         const auto& route = req.route();

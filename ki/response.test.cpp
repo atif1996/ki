@@ -10,7 +10,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <chrono>
-#include <map>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -57,72 +57,66 @@ TEST_CASE("a handler that writes nothing still sends 200 when the response finis
 TEST_CASE("headers cannot change after they are sent") {
     auto request = ki::test::make_request("GET", "/");
     Result late_set;
-    Result late_remove;
+    std::size_t late_remove = 0;
     auto out = Recorder::run(
         [&](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.set_headers({{"X-Early", "1"}}));
+            REQUIRE(res.headers().set("X-Early", "1"));
             const auto wrote = co_await res.text("body");
             REQUIRE(wrote);
-            late_set = res.set_headers({{"X-Late", "1"}});
-            late_remove = res.remove_header("X-Early");
+            late_set = res.headers().set("X-Late", "1");
+            late_remove = res.headers().remove("X-Early");
             co_return Result{};
         },
         request);
 
     REQUIRE_FALSE(late_set);
-    REQUIRE_FALSE(late_remove);
+    REQUIRE(late_remove == 0);
     REQUIRE(out.headers.get("X-Early") == "1");
     REQUIRE_FALSE(out.headers.contains("X-Late"));
 }
 
-TEST_CASE("set_headers sets every header or none", "[REQ-KISERVE-036]") {
-    auto request = ki::test::make_request("GET", "/");
-    auto out = Recorder::run(
-        [](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.set_headers({{"X-One", "1"}, {"X-Two", "2"}}));
-            REQUIRE(res.set_headers(std::map<std::string, std::string>{{"x-two", "3"}, {"X-Three", "3"}}));
-            REQUIRE_FALSE(res.set_headers({{"X-One", "changed"}, {"X-Evil", "a\r\nb"}}));
-            REQUIRE(res.write_header(Status::no_content));
-            REQUIRE_FALSE(res.set_headers({{"X-One", "late"}}));
-            co_return Result{};
-        },
-        request);
-    REQUIRE(out.headers.get("X-One") == "1");
-    REQUIRE(out.headers.get_all("X-Two") == std::vector<std::string_view>{"3"});
-    REQUIRE(out.headers.get("X-Three") == "3");
-    REQUIRE_FALSE(out.headers.contains("X-Evil"));
-}
-
-TEST_CASE("set_headers sends every value of a repeated name, in place of the earlier ones", "[REQ-KISERVE-036]") {
-    auto request = ki::test::make_request("GET", "/");
-    auto out = Recorder::run(
-        [](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.set_headers({{"Vary", "Cookie"}, {"Link", "</old>"}, {"X-Kept", "yes"}}));
-            REQUIRE(res.set_headers(
-                std::vector<std::pair<std::string, std::string>>{{"vary", "Origin"}, {"Vary", "Accept"}}));
-            co_return res.set_headers(std::multimap<std::string, std::string>{{"Link", "</b>"}, {"Link", "</a>"}});
-        },
-        request);
-    REQUIRE(out.result);
-    REQUIRE(out.headers.get_all("Vary") == std::vector<std::string_view>{"Origin", "Accept"});
-    REQUIRE(out.headers.get_all("Link") == std::vector<std::string_view>{"</b>", "</a>"});
-    REQUIRE(out.headers.get("X-Kept") == "yes");
-}
-
-TEST_CASE("cookies set by middleware and by the handler are all sent", "[REQ-KISERVE-037]") {
-    const ki::Middleware session = [](ki::Handler next) -> ki::Handler {
+TEST_CASE("a handler reads and changes the headers that middleware set", "[REQ-KISERVE-036]") {
+    const ki::Middleware outer = [](ki::Handler next) -> ki::Handler {
         return [next = std::move(next)](Request& req, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.set_headers({{"Set-Cookie", "session=1"}}));
+            REQUIRE(res.headers().add("Set-Cookie", "session=1"));
+            REQUIRE(res.headers().set("Cache-Control", "no-store"));
+            REQUIRE(res.headers().set("X-Debug", "1"));
             co_return co_await next(req, res);
         };
     };
     auto request = ki::test::make_request("GET", "/");
-    auto out = Recorder::run(session([](Request&, Response& res) -> asio::awaitable<Result> {
-                                 co_return res.set_headers({{"set-cookie", "theme=dark"}, {"Set-Cookie", "lang=en"}});
+    auto out = Recorder::run(outer([](Request&, Response& res) -> asio::awaitable<Result> {
+                                 auto& headers = res.headers();
+                                 REQUIRE(headers.get("cache-control") == "no-store");
+                                 REQUIRE(headers.set("cache-control", "max-age=60"));
+                                 REQUIRE(headers.add("set-cookie", "theme=dark"));
+                                 REQUIRE(headers.remove("x-debug") == 1);
+                                 REQUIRE_FALSE(headers.add("X-Evil", "a\r\nb"));
+                                 co_return Result{};
                              }),
                              request);
     REQUIRE(out.result);
-    REQUIRE(out.headers.get_all("Set-Cookie") == std::vector<std::string_view>{"session=1", "theme=dark", "lang=en"});
+    REQUIRE(out.headers.get_all("Set-Cookie") == std::vector<std::string_view>{"session=1", "theme=dark"});
+    REQUIRE(out.headers.get_all("Cache-Control") == std::vector<std::string_view>{"max-age=60"});
+    REQUIRE_FALSE(out.headers.contains("X-Debug"));
+    REQUIRE_FALSE(out.headers.contains("X-Evil"));
+}
+
+TEST_CASE("headers are fixed from when a writer is made, and a copy of them is not", "[REQ-KISERVE-036]") {
+    auto request = ki::test::make_request("GET", "/");
+    ki::Headers copy;
+    auto out = Recorder::run(
+        [&](Request&, Response& res) -> asio::awaitable<Result> {
+            auto writer = res.writer(Status::ok, ki::mime::csv);
+            REQUIRE_FALSE(res.headers().set("Content-Type", "text/html"));
+            REQUIRE(res.headers().remove("Content-Type") == 0);
+            copy = res.headers();
+            res.headers() = ki::Headers{};
+            co_return co_await writer.write("a,b\n");
+        },
+        request);
+    REQUIRE(out.headers.get("Content-Type") == "text/csv; charset=utf-8");
+    REQUIRE(copy.set("Content-Type", "text/html"));
 }
 
 TEST_CASE("a response without a body can state a content type", "[REQ-KISERVE-033]") {
@@ -334,7 +328,7 @@ TEST_CASE("a handler that throws leaves the response valid and inspectable") {
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run(
         [](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.set_headers({{"X-Before", "1"}}));
+            REQUIRE(res.headers().set("X-Before", "1"));
             const auto wrote = co_await res.text("partial");
             REQUIRE(wrote);
             throw std::runtime_error{"handler bug"};
