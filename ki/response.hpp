@@ -51,10 +51,11 @@ public:
     [[nodiscard]] State state() const noexcept { return state_; }
     [[nodiscard]] bool headers_sent() const noexcept { return head_sent_; }
     [[nodiscard]] std::uint64_t bytes_written() const noexcept { return bytes_written_; }
-    // headers may be changed until writer or write_header fixes them.
-    [[nodiscard]] Headers& headers() noexcept { return headers_; }
     [[nodiscard]] const Headers& headers() const noexcept { return headers_; }
 
+    // set_headers replaces all headers, those that middleware set included; to keep them, change a copy of headers()
+    // and pass that. It fails and changes nothing if one is invalid, or after writer or write_header fixed the headers.
+    [[nodiscard]] KI_EXPORT Result set_headers(Headers headers);
     // set_content_type is for a response without a body, such as one to HEAD; writer sets the type of a body.
     [[nodiscard]] KI_EXPORT Result set_content_type(ContentType type);
 
@@ -74,7 +75,7 @@ private:
     friend class BodyWriter;
     asio::awaitable<Result> write(std::span<const std::byte> data);
     asio::awaitable<Result> flush();
-    void fix_headers() noexcept;
+    [[nodiscard]] Result require_pending() const;
     asio::awaitable<Result> send_head();
 
     std::unique_ptr<detail::ResponseTransport> transport_;

@@ -65,9 +65,9 @@ parameters shall not matter. A missing or malformed declaration shall match no t
 
 ### REQ-KISERVE-036 — Response headers
 
-Until the headers of a response are fixed, handlers and middleware shall be able to read, add, replace and remove them,
-including those that others set, and to give a name several values. An invalid header, or a change after they were fixed,
-shall be refused and change nothing.
+Handlers and middleware shall be able to read the headers of a response, and to replace them all until they are fixed. A
+name may have several values. If a header is invalid, or the headers were already fixed, replacing them shall be refused
+and change nothing.
 
 **Verification:** test.
 

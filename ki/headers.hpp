@@ -4,10 +4,10 @@
 #include <ki/export.hpp>
 
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace ki {
@@ -20,14 +20,17 @@ KI_EXPORT bool valid_header_name(std::string_view name) noexcept;
 KI_EXPORT bool valid_header_value(std::string_view value) noexcept;
 
 // Headers is an ordered multimap of header fields with case-insensitive names. add keeps the values a name already has,
-// as Set-Cookie needs, and set replaces them. Both validate their input and change nothing when they fail. Once a
-// response has fixed its headers, both fail, and remove and assignment do nothing.
+// as Set-Cookie needs, and set replaces them. Both validate their input and change nothing when they fail.
 class Headers {
 public:
     struct Field {
         std::string name{};
         std::string value{};
     };
+
+    Headers() = default;
+    // The fields of a list are not validated here; Response::set_headers refuses invalid ones.
+    Headers(std::initializer_list<Field> fields) : fields_{fields} {}
 
     [[nodiscard]] KI_EXPORT Result add(std::string_view name, std::string_view value);
     [[nodiscard]] KI_EXPORT Result set(std::string_view name, std::string_view value);
@@ -37,34 +40,13 @@ public:
     [[nodiscard]] KI_EXPORT std::vector<std::string_view> get_all(std::string_view name) const;
     [[nodiscard]] KI_EXPORT bool contains(std::string_view name) const noexcept;
 
-    [[nodiscard]] std::size_t size() const noexcept { return fields_.list.size(); }
-    [[nodiscard]] bool empty() const noexcept { return fields_.list.empty(); }
-    [[nodiscard]] auto begin() const noexcept { return fields_.list.begin(); }
-    [[nodiscard]] auto end() const noexcept { return fields_.list.end(); }
+    [[nodiscard]] std::size_t size() const noexcept { return fields_.size(); }
+    [[nodiscard]] bool empty() const noexcept { return fields_.empty(); }
+    [[nodiscard]] auto begin() const noexcept { return fields_.begin(); }
+    [[nodiscard]] auto end() const noexcept { return fields_.end(); }
 
 private:
-    friend class Response;
-
-    // Fields holds the list and whether a response has fixed it, which a copy does not take over.
-    struct Fields {
-        std::vector<Field> list{};
-        bool fixed = false;
-
-        Fields() = default;
-        Fields(const Fields& other) : list{other.list} {}
-        Fields(Fields&& other) noexcept : list{std::move(other.list)} {}
-        Fields& operator=(Fields other) noexcept {
-            if (!fixed) {
-                list = std::move(other.list);
-            }
-            return *this;
-        }
-        ~Fields() = default;
-    };
-
-    [[nodiscard]] Result validate(std::string_view name, std::string_view value) const;
-
-    Fields fields_{};
+    std::vector<Field> fields_{};
 };
 
 }  // namespace ki

@@ -7,25 +7,45 @@ namespace ki {
 
 Response::Response(std::unique_ptr<detail::ResponseTransport> transport) : transport_{std::move(transport)} {}
 
-void Response::fix_headers() noexcept {
-    state_ = State::headers_fixed;
-    headers_.fields_.fixed = true;
-}
-
-Result Response::set_content_type(ContentType type) { return headers_.set("Content-Type", type.view()); }
-
-Result Response::write_header(Status status) {
+Result Response::require_pending() const {
     if (state_ != State::headers_pending) {
         return std::unexpected(Error{.message = "the response headers were already fixed"});
     }
+    return {};
+}
+
+Result Response::set_headers(Headers headers) {
+    if (auto pending = require_pending(); !pending) {
+        return pending;
+    }
+    for (const auto& [name, value] : headers) {
+        if (!valid_header_name(name) || !valid_header_value(value)) {
+            return std::unexpected(Error{.message = "invalid header"});
+        }
+    }
+    headers_ = std::move(headers);
+    return {};
+}
+
+Result Response::set_content_type(ContentType type) {
+    if (auto pending = require_pending(); !pending) {
+        return pending;
+    }
+    return headers_.set("Content-Type", type.view());
+}
+
+Result Response::write_header(Status status) {
+    if (auto pending = require_pending(); !pending) {
+        return pending;
+    }
     status_ = status;
-    fix_headers();
+    state_ = State::headers_fixed;
     return {};
 }
 
 asio::awaitable<Result> Response::send_head() {
     if (state_ == State::headers_pending) {
-        fix_headers();
+        state_ = State::headers_fixed;
     }
     if (head_sent_) {
         co_return Result{};

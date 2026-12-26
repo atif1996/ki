@@ -159,10 +159,17 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
     const auto etag = std::format("\"{:x}-{:x}\"", version.modified.time_since_epoch().count(), version.size);
 
     Result set{};
+    auto headers = res.headers();
     const auto header = [&](std::string_view name, std::string_view value) {
         if (set) {
-            set = res.headers().set(name, value);
+            set = headers.set(name, value);
         }
+    };
+    const auto start = [&](Status status) {
+        if (set) {
+            set = res.set_headers(std::move(headers));
+        }
+        return set ? res.write_header(status) : set;
     };
     header("ETag", etag);
     header("Last-Modified", modified);
@@ -171,20 +178,14 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
     }
     const bool reading = req.method() == "GET" || req.method() == "HEAD";
     if (reading && is_current(req, etag, time)) {
-        if (set) {
-            set = res.write_header(Status::not_modified);
-        }
-        co_return set;
+        co_return start(Status::not_modified);
     }
 
     const auto range = req.method() == "GET" ? range_of(req, version.size, etag, modified) : detail::ByteRange{};
     if (range.kind == detail::ByteRange::Kind::unsatisfiable) {
         header("Content-Range", std::format("bytes */{}", version.size));
         header("Content-Length", "0");
-        if (set) {
-            set = res.write_header(Status::range_not_satisfiable);
-        }
-        co_return set;
+        co_return start(Status::range_not_satisfiable);
     }
     const bool partial = range.kind == detail::ByteRange::Kind::part;
     auto left = partial ? range.length : version.size;
@@ -197,14 +198,13 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
     }
     const auto status = partial ? Status::partial_content : Status::ok;
     if (req.method() == "HEAD" || left == 0) {
-        if (set) {
-            set = res.set_content_type(type);
-        }
-        if (set) {
-            set = res.write_header(status);
-        }
+        header("Content-Type", type.view());
+        co_return start(status);
     }
-    if (!set || req.method() == "HEAD" || left == 0) {
+    if (set) {
+        set = res.set_headers(std::move(headers));
+    }
+    if (!set) {
         co_return set;
     }
     auto out = res.writer(status, type);
@@ -302,7 +302,9 @@ Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor
     return [folder = std::move(folder), executor = std::move(executor), options = std::move(options)](
                Request& req, Response& res) -> asio::awaitable<Result> {
         if (req.method() != "GET" && req.method() != "HEAD") {
-            (void)res.headers().set("Allow", "GET, HEAD");
+            auto headers = res.headers();
+            (void)headers.set("Allow", "GET, HEAD");
+            (void)res.set_headers(std::move(headers));
             co_return std::unexpected(Error{.status = Status::method_not_allowed});
         }
         const auto& route = req.route();

@@ -114,8 +114,12 @@ asio::awaitable<Result> redirect(Request& req, Response& res, std::string_view u
     target = hex_escape_non_ascii(target);
 
     const bool had_content_type = res.headers().contains("Content-Type");
-    if (auto location = res.headers().set("Location", target); !location) {
+    auto headers = res.headers();
+    if (auto location = headers.set("Location", target); !location) {
         co_return location;
+    }
+    if (auto set = res.set_headers(std::move(headers)); !set) {
+        co_return set;
     }
     if (!had_content_type && req.method() == "GET") {
         co_return co_await res.writer(status, mime::html)
