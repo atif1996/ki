@@ -67,6 +67,28 @@ int serve(asio::ip::port_type port) {
 - **Reachable only through the load balancer.** Traffic to ki is not encrypted. Listen on `127.0.0.1` when the proxy is
   on the same machine, and otherwise on a private network that lets only the load balancer in.
 
+### Responses and errors
+
+`res.send` answers with a status, a content type and a body. Returning a `ki::Error` answers with its status and its
+message as plain text:
+
+```cpp
+asio::awaitable<ki::Result> create_user(ki::Request& req, ki::Response& res) {
+    const auto name = co_await req.read_all(100);
+    if (!name) {
+        co_return std::unexpected(name.error());
+    }
+    if (*name == "ada") {
+        co_return std::unexpected(ki::Error{ki::Status::conflict, "that name is taken"});
+    }
+    co_return co_await res.send(ki::Status::created, "application/json", R"({"id":43})");
+}
+```
+
+For a body in parts, set headers with `res.set_header`, then the status with `res.write_header`, then call `res.write`.
+A body sent by `res.write` with no `Content-Type` goes out as `application/octet-stream` with `nosniff`. Go would guess
+the type instead, and could turn what a user uploaded into a page that runs.
+
 ### Time limits and cancellation
 
 `req.context()` works as Go's `context.Context`. Work is cancelled when the client leaves or stalls, a time limit

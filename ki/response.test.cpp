@@ -7,11 +7,14 @@
 #include <asio/this_coro.hpp>
 #include <asio/use_awaitable.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <chrono>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 using ki::Request;
 using ki::Response;
@@ -164,7 +167,7 @@ TEST_CASE("the recorder captures status, headers and body and supplies the reque
     REQUIRE(out.body == R"({"a":1})");
 }
 
-TEST_CASE("text after write_header leaves the locked headers alone") {
+TEST_CASE("text after write_header is still plain text", "[REQ-KISERVE-033]") {
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run(
         [](Request&, Response& res) -> asio::awaitable<Result> {
@@ -173,8 +176,91 @@ TEST_CASE("text after write_header leaves the locked headers alone") {
         },
         request);
     REQUIRE(out.status == Status::created);
-    REQUIRE_FALSE(out.headers.contains("Content-Type"));
+    REQUIRE(out.headers.get("Content-Type") == "text/plain; charset=utf-8");
     REQUIRE(out.body == "made");
+}
+
+TEST_CASE("a body with no content type is sent as bytes that browsers must not interpret", "[REQ-KISERVE-033]") {
+    auto request = ki::test::make_request("GET", "/");
+    const bool status_first = GENERATE(false, true);
+    const bool flush_first = GENERATE(false, true);
+    auto out = Recorder::run(
+        [&](Request&, Response& res) -> asio::awaitable<Result> {
+            if (status_first) {
+                REQUIRE(res.write_header(Status::ok));
+            }
+            if (flush_first) {
+                const auto flushed = co_await res.flush();
+                REQUIRE(flushed);
+            }
+            co_return co_await res.write("<script>alert(1)</script>");
+        },
+        request);
+    REQUIRE(out.result);
+    REQUIRE(out.headers.get("Content-Type") == "application/octet-stream");
+    REQUIRE(out.headers.get("X-Content-Type-Options") == "nosniff");
+}
+
+TEST_CASE("a content type the handler chose is sent as it is", "[REQ-KISERVE-033]") {
+    auto request = ki::test::make_request("GET", "/");
+    auto out = Recorder::run(
+        [](Request&, Response& res) -> asio::awaitable<Result> {
+            REQUIRE(res.set_header("content-type", "text/html"));
+            co_return co_await res.write("<p>hello</p>");
+        },
+        request);
+    REQUIRE(out.headers.get_all("Content-Type") == std::vector<std::string_view>{"text/html"});
+    REQUIRE_FALSE(out.headers.contains("X-Content-Type-Options"));
+}
+
+TEST_CASE("a response without a body gets no content type", "[REQ-KISERVE-033]") {
+    auto request = ki::test::make_request("GET", "/");
+    const auto [status, flush] = GENERATE(std::pair{Status::ok, false}, std::pair{Status::no_content, false},
+                                          std::pair{Status::no_content, true}, std::pair{Status::not_modified, true});
+    auto out = Recorder::run(
+        [status, flush](Request&, Response& res) -> asio::awaitable<Result> {
+            REQUIRE(res.write_header(status));
+            if (flush) {
+                co_return co_await res.flush();
+            }
+            co_return Result{};
+        },
+        request);
+    REQUIRE(out.status == status);
+    REQUIRE_FALSE(out.headers.contains("Content-Type"));
+}
+
+TEST_CASE("send writes the status, content type and body", "[REQ-KISERVE-034]") {
+    auto request = ki::test::make_request("POST", "/");
+    auto out = Recorder::run(
+        [](Request&, Response& res) -> asio::awaitable<Result> {
+            co_return co_await res.send(Status::created, "application/json", R"({"id":7})");
+        },
+        request);
+    REQUIRE(out.result);
+    REQUIRE(out.status == Status::created);
+    REQUIRE(out.headers.get("Content-Type") == "application/json");
+    REQUIRE(out.body == R"({"id":7})");
+    REQUIRE(out.head_writes == 1);
+}
+
+TEST_CASE("send that cannot set its headers changes nothing", "[REQ-KISERVE-034]") {
+    auto request = ki::test::make_request("POST", "/");
+    const bool late = GENERATE(false, true);
+    Result sent;
+    auto out = Recorder::run(
+        [&](Request&, Response& res) -> asio::awaitable<Result> {
+            if (late) {
+                REQUIRE(res.write_header(Status::accepted));
+            }
+            sent = co_await res.send(Status::created, late ? "text/html" : "text/html\r\nX-Evil: 1", "body");
+            co_return Result{};
+        },
+        request);
+    REQUIRE_FALSE(sent);
+    REQUIRE(out.status == (late ? Status::accepted : Status::ok));
+    REQUIRE_FALSE(out.headers.contains("Content-Type"));
+    REQUIRE(out.body.empty());
 }
 
 TEST_CASE("read_all rejects a body over its limit") {

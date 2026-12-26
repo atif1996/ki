@@ -47,6 +47,19 @@ asio::awaitable<ki::Result> greet(ki::Request& req, ki::Response& res) {
 }
 // --- README example ends ---
 
+// --- README response example begins ---
+asio::awaitable<ki::Result> create_user(ki::Request& req, ki::Response& res) {
+    const auto name = co_await req.read_all(100);
+    if (!name) {
+        co_return std::unexpected(name.error());
+    }
+    if (*name == "ada") {
+        co_return std::unexpected(ki::Error{ki::Status::conflict, "that name is taken"});
+    }
+    co_return co_await res.send(ki::Status::created, "application/json", R"({"id":43})");
+}
+// --- README response example ends ---
+
 std::string slow_query() { return "report"; }
 
 // --- README server example begins ---
@@ -112,6 +125,17 @@ TEST_CASE("README: value_or and with") {
     std::string seen;
     REQUIRE(request.with(user_key, [&](const User& u) { seen = u.name; }));
     REQUIRE(seen == "lin");
+}
+
+TEST_CASE("README: send answers with a status, content type and body", "[REQ-KISERVE-034]") {
+    auto request = ki::test::make_request("POST", "/users", {}, "grace");
+    const auto out = ki::test::Recorder::run(create_user, request);
+    REQUIRE(out.status == ki::Status::created);
+    REQUIRE(out.headers.get("Content-Type") == "application/json");
+    REQUIRE(out.body == R"({"id":43})");
+
+    auto taken = ki::test::make_request("POST", "/users", {}, "ada");
+    REQUIRE(ki::test::Recorder::run(create_user, taken).result.error().status == ki::Status::conflict);
 }
 
 TEST_CASE("README: the server answers until it is told to stop") {

@@ -49,6 +49,23 @@ TEST_CASE("a router's routes are served", "[REQ-KISERVE-001]") {
     REQUIRE(client.request(get("/missing")).status == 404);
 }
 
+TEST_CASE("a body with no content type reaches the client as bytes", "[REQ-KISERVE-033]") {
+    ki::Router router;
+    router.get("/raw", [](Request&, Response& res) -> Task { co_return co_await res.write("<b>hi</b>"); });
+    router.get("/failed", [](Request&, Response& res) -> Task {
+        (void)co_await res.write("not sent yet");
+        co_return std::unexpected(ki::Error{.status = ki::Status::conflict, .message = "taken"});
+    });
+    TestServer server{router};
+    const auto raw = Client{server.endpoint}.request(get("/raw"));
+    REQUIRE(raw.body == "<b>hi</b>");
+    REQUIRE(raw.header("Content-Type") == "application/octet-stream");
+    REQUIRE(raw.header("X-Content-Type-Options") == "nosniff");
+    const auto failed = Client{server.endpoint}.request(get("/failed"));
+    REQUIRE(failed.status == 409);
+    REQUIRE(failed.header("Content-Type") == "text/plain; charset=utf-8");
+}
+
 TEST_CASE("listen reports why it cannot serve", "[REQ-KISERVE-001]") {
     TestServer server{hello};
     asio::io_context io;

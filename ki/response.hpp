@@ -39,17 +39,23 @@ public:
     // write_header fixes the status and locks the headers; a second call fails and changes nothing.
     [[nodiscard]] KI_EXPORT Result write_header(Status status);
 
+    // write sends the next part of the body. If no Content-Type was set, the response goes out as
+    // application/octet-stream with nosniff, so that a browser never guesses that it is a page to run.
     KI_EXPORT asio::awaitable<Result> write(std::span<const std::byte> data);
     KI_EXPORT asio::awaitable<Result> write(std::string_view text);
     KI_EXPORT asio::awaitable<Result> flush();
     // finish ends the response; the server calls it after the handler returns, and later calls do nothing.
     KI_EXPORT asio::awaitable<Result> finish();
 
-    // text writes body, first setting Content-Type to text/plain if no content type was chosen.
+    // text writes body, as text/plain if no content type was chosen.
     KI_EXPORT asio::awaitable<Result> text(std::string_view body);
+    // send writes a whole response: status, content_type and body. It fails and changes nothing if the headers were
+    // sent or content_type is not a valid header value.
+    KI_EXPORT asio::awaitable<Result> send(Status status, std::string_view content_type, std::string_view body);
 
 private:
     [[nodiscard]] Result require_pending(std::string_view action) const;
+    void set_default_type();
     asio::awaitable<Result> send_head();
 
     std::unique_ptr<detail::ResponseTransport> transport_;
