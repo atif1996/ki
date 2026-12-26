@@ -393,7 +393,7 @@ asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, co
                              "Last-Modified", "Cache-Control"}) {
         (void)response.remove_header(name);
     }
-    (void)response.set_header("X-Content-Type-Options", "nosniff");
+    (void)response.set_headers({{"X-Content-Type-Options", "nosniff"}});
     const auto code = static_cast<unsigned>(error.status);
     auto out = response.writer(code >= 400 && code <= 599 ? error.status : Status::internal_server_error, mime::text);
     const std::string body{error.message.empty() ? reason_or_unnamed(response.status()) : error.message};

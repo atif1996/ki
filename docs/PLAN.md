@@ -154,7 +154,7 @@ Phase 5 (T5.18), where the server fires its connection events.
 | ID | Test | Passes when |
 |---|---|---|
 | T1.1 | Implicit 200 | First body write with no explicit status sends 200 |
-| T1.2 | Headers lock | `set_header` after headers are sent returns an error; headers unchanged |
+| T1.2 | Headers lock | `set_headers` after headers are sent returns an error; headers unchanged |
 | T1.3 | Duplicate status | A second `write_header` is a no-op and is reported, not thrown |
 | T1.4 | Header validation | A name with a non-token character, or a value containing CR, LF or NUL, is rejected with an error |
 | T1.5 | Context map | Typed set/get on a request; a missing key yields no value; values do not leak between requests |

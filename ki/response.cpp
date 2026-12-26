@@ -14,13 +14,6 @@ Result Response::require_pending(std::string_view action) const {
     return {};
 }
 
-Result Response::set_header(std::string_view name, std::string_view value) {
-    if (auto pending = require_pending("set_header"); !pending) {
-        return pending;
-    }
-    return headers_.set(name, value);
-}
-
 Result Response::add_header(std::string_view name, std::string_view value) {
     if (auto pending = require_pending("add_header"); !pending) {
         return pending;
@@ -44,7 +37,7 @@ Result Response::replace_headers(Headers headers) {
     return {};
 }
 
-Result Response::set_content_type(ContentType type) { return set_header("Content-Type", type.view()); }
+Result Response::set_content_type(ContentType type) { return set_headers({{"Content-Type", type.view()}}); }
 
 Result Response::write_header(Status status) {
     if (auto pending = require_pending("write_header"); !pending) {

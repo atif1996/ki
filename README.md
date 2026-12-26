@@ -118,8 +118,8 @@ asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
 sent, use `req.has_content_type(ki::mime::json)`, which ignores case and parameters such as `charset`. It is only what
 the client claims, so check the body too.
 
-For a body in parts, keep the writer. Set any other headers first, one with `res.set_header` or several with
-`res.set_headers`, which takes a list or a `std::map`:
+For a body in parts, keep the writer. Set any other headers first with `res.set_headers`, which takes a list or a
+`std::map`:
 
 ```cpp
 asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {

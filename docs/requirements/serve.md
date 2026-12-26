@@ -63,9 +63,9 @@ parameters shall not matter. A missing or malformed declaration shall match no t
 
 **Verification:** test.
 
-### REQ-KISERVE-036 — Several headers at once
+### REQ-KISERVE-036 — Setting headers
 
-A handler shall be able to set several response headers in one call. If one is invalid, or the headers were already
+A handler shall be able to set one or more response headers in one call. If one is invalid, or the headers were already
 fixed, none shall be set.
 
 **Verification:** test.

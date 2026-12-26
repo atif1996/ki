@@ -54,9 +54,6 @@ public:
     [[nodiscard]] std::uint64_t bytes_written() const noexcept { return bytes_written_; }
     [[nodiscard]] const Headers& headers() const noexcept { return headers_; }
 
-    [[nodiscard]] KI_EXPORT Result set_header(std::string_view name, std::string_view value);
-    [[nodiscard]] KI_EXPORT Result add_header(std::string_view name, std::string_view value);
-    [[nodiscard]] KI_EXPORT Result remove_header(std::string_view name);
     // set_headers sets each name and value of a map or a braced list, or none of them if one is invalid.
     template <class Fields = std::initializer_list<std::pair<std::string_view, std::string_view>>>
     [[nodiscard]] Result set_headers(const Fields& fields) {
@@ -68,6 +65,9 @@ public:
         }
         return replace_headers(std::move(changed));
     }
+    // add_header adds a value and keeps those already there, as Set-Cookie needs.
+    [[nodiscard]] KI_EXPORT Result add_header(std::string_view name, std::string_view value);
+    [[nodiscard]] KI_EXPORT Result remove_header(std::string_view name);
     // set_content_type is for a response without a body, such as one to HEAD; writer sets the type of a body.
     [[nodiscard]] KI_EXPORT Result set_content_type(ContentType type);
 

@@ -60,10 +60,10 @@ TEST_CASE("headers cannot change after they are sent") {
     Result late_remove;
     auto out = Recorder::run(
         [&](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.set_header("X-Early", "1"));
+            REQUIRE(res.set_headers({{"X-Early", "1"}}));
             const auto wrote = co_await res.text("body");
             REQUIRE(wrote);
-            late_set = res.set_header("X-Late", "1");
+            late_set = res.set_headers({{"X-Late", "1"}});
             late_remove = res.remove_header("X-Early");
             co_return Result{};
         },
@@ -302,7 +302,7 @@ TEST_CASE("a handler that throws leaves the response valid and inspectable") {
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run(
         [](Request&, Response& res) -> asio::awaitable<Result> {
-            REQUIRE(res.set_header("X-Before", "1"));
+            REQUIRE(res.set_headers({{"X-Before", "1"}}));
             const auto wrote = co_await res.text("partial");
             REQUIRE(wrote);
             throw std::runtime_error{"handler bug"};
