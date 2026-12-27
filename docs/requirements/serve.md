@@ -71,6 +71,13 @@ and change nothing.
 
 **Verification:** test.
 
+### REQ-KISERVE-037 — Returning a write
+
+A handler shall be able to return a write or flush that it started, without waiting for it to end. A string that the
+handler gives up to a write shall be kept until it is sent.
+
+**Verification:** test.
+
 ### REQ-KISERVE-005 — 100 Continue
 
 ki shall send `100 Continue`, to a client that waits for it, only when the handler first reads the body.

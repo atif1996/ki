@@ -9,30 +9,46 @@
 
 #include <asio/awaitable.hpp>
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
+
+// KI_LIFETIMEBOUND makes Clang warn when a call's result outlives this argument.
+#if __has_cpp_attribute(clang::lifetimebound)
+#define KI_LIFETIMEBOUND [[clang::lifetimebound]]
+#else
+#define KI_LIFETIMEBOUND
+#endif
 
 namespace ki {
 
 class Response;
 
 // BodyWriter sends the body of a response in one or more parts. It refers to the response, so it must not be kept after
-// the handler returns. If the response could not be started, every call fails with the reason and sends nothing. Await
-// a write in the handler if its data is a local or a temporary: the data must exist until the write ends.
+// the handler returns. If the response could not be started, every call fails with the reason and sends nothing.
+//
+// A handler may return a call instead of awaiting it. write keeps a string that it is given as a temporary; any other
+// data must exist until the write ends.
 class BodyWriter {
 public:
-    KI_EXPORT asio::awaitable<Result> write(std::span<const std::byte> data);
-    KI_EXPORT asio::awaitable<Result> write(std::string_view text);
+    KI_EXPORT asio::awaitable<Result> write(std::span<const std::byte> data KI_LIFETIMEBOUND);
+    KI_EXPORT asio::awaitable<Result> write(std::string_view text KI_LIFETIMEBOUND);
+    template <std::same_as<std::string> Text>
+    asio::awaitable<Result> write(Text&& text) {
+        return write_owned(std::forward<Text>(text));
+    }
     // flush sends what was written so far, or the headers alone.
     KI_EXPORT asio::awaitable<Result> flush();
 
 private:
     friend class Response;
     BodyWriter(Response& response, Result started) : response_{&response}, started_{std::move(started)} {}
+    KI_EXPORT asio::awaitable<Result> write_owned(std::string text);
 
     Response* response_;
     Result started_;
@@ -73,8 +89,12 @@ public:
     // sends nothing yet. If the headers were already fixed, or type is not a valid header value, nothing changes and
     // the writer's calls fail.
     [[nodiscard]] KI_EXPORT BodyWriter writer(Status status, ContentType type);
-    // text answers 200 with body as plain text.
-    KI_EXPORT asio::awaitable<Result> text(std::string_view body);
+    // text answers 200 with body as plain text. It keeps a string that it is given as a temporary.
+    KI_EXPORT asio::awaitable<Result> text(std::string_view body KI_LIFETIMEBOUND);
+    template <std::same_as<std::string> Text>
+    asio::awaitable<Result> text(Text&& body) {
+        return text_owned(std::forward<Text>(body));
+    }
     // finish ends the response; the server calls it after the handler returns, and later calls do nothing.
     KI_EXPORT asio::awaitable<Result> finish();
 
@@ -83,6 +103,8 @@ private:
     // write and flush take started by value because a BodyWriter may be gone before they run.
     asio::awaitable<Result> write(Result started, std::span<const std::byte> data);
     asio::awaitable<Result> flush(Result started);
+    asio::awaitable<Result> write_owned(Result started, std::string text);
+    KI_EXPORT asio::awaitable<Result> text_owned(std::string body);
     [[nodiscard]] Result require_pending() const;
     asio::awaitable<Result> send_head();
 

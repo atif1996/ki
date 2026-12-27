@@ -84,6 +84,10 @@ asio::awaitable<Result> Response::flush(Result started) {
     co_return co_await transport_->flush();
 }
 
+asio::awaitable<Result> Response::write_owned(Result started, std::string text) {
+    co_return co_await write(std::move(started), std::as_bytes(std::span{text}));
+}
+
 asio::awaitable<Result> Response::finish() {
     if (state_ == State::finished) {
         co_return Result{};
@@ -107,9 +111,15 @@ asio::awaitable<Result> Response::text(std::string_view body) {
     co_return co_await writer(Status::ok, mime::text).write(body);
 }
 
+asio::awaitable<Result> Response::text_owned(std::string body) { co_return co_await text(std::string_view{body}); }
+
 asio::awaitable<Result> BodyWriter::write(std::span<const std::byte> data) { return response_->write(started_, data); }
 
 asio::awaitable<Result> BodyWriter::write(std::string_view text) { return write(std::as_bytes(std::span{text})); }
+
+asio::awaitable<Result> BodyWriter::write_owned(std::string text) {
+    return response_->write_owned(started_, std::move(text));
+}
 
 asio::awaitable<Result> BodyWriter::flush() { return response_->flush(started_); }
 

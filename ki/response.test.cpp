@@ -247,7 +247,7 @@ TEST_CASE("a writer sends its status and content type, then each part of the bod
     REQUIRE(out.head_writes == 1);
 }
 
-TEST_CASE("a handler can return what a writer started", "[REQ-KISERVE-033]") {
+TEST_CASE("a handler can return what a writer started", "[REQ-KISERVE-037]") {
     auto request = ki::test::make_request("GET", "/");
     const bool flush = GENERATE(false, true);
     auto out = Recorder::run(
@@ -262,7 +262,7 @@ TEST_CASE("a handler can return what a writer started", "[REQ-KISERVE-033]") {
 }
 
 // The test above can pass by luck without a sanitizer; here a writer that changed shows whether it is still used.
-TEST_CASE("a call to a writer does not use it once made", "[REQ-KISERVE-033]") {
+TEST_CASE("a call to a writer does not use it once made", "[REQ-KISERVE-037]") {
     auto request = ki::test::make_request("GET", "/");
     const bool flush = GENERATE(false, true);
     auto out = Recorder::run(
@@ -275,6 +275,22 @@ TEST_CASE("a call to a writer does not use it once made", "[REQ-KISERVE-033]") {
         request);
     REQUIRE(out.result);
     REQUIRE(out.body == (flush ? "" : "a,b\n"));
+}
+
+TEST_CASE("a string that the handler gives up is kept until it is sent", "[REQ-KISERVE-037]") {
+    auto request = ki::test::make_request("GET", "/");
+    const bool plain = GENERATE(false, true);
+    auto out = Recorder::run(
+        [plain](Request&, Response& res) -> asio::awaitable<Result> {
+            std::string body(100, 'a');
+            auto sending =
+                plain ? res.text(std::move(body)) : res.writer(Status::ok, ki::mime::csv).write(std::move(body));
+            body.assign(100, 'b');
+            co_return co_await std::move(sending);
+        },
+        request);
+    REQUIRE(out.result);
+    REQUIRE(out.body == std::string(100, 'a'));
 }
 
 TEST_CASE("a response without a body gets no content type", "[REQ-KISERVE-033]") {
