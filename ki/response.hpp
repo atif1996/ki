@@ -21,7 +21,8 @@ namespace ki {
 class Response;
 
 // BodyWriter sends the body of a response in one or more parts. It refers to the response, so it must not be kept after
-// the handler returns. If the response could not be started, every call fails with the reason and sends nothing.
+// the handler returns. If the response could not be started, every call fails with the reason and sends nothing. Await
+// a write in the handler if its data is a local or a temporary: the data must exist until the write ends.
 class BodyWriter {
 public:
     KI_EXPORT asio::awaitable<Result> write(std::span<const std::byte> data);
@@ -79,8 +80,9 @@ public:
 
 private:
     friend class BodyWriter;
-    asio::awaitable<Result> write(std::span<const std::byte> data);
-    asio::awaitable<Result> flush();
+    // write and flush take started by value because a BodyWriter may be gone before they run.
+    asio::awaitable<Result> write(Result started, std::span<const std::byte> data);
+    asio::awaitable<Result> flush(Result started);
     [[nodiscard]] Result require_pending() const;
     asio::awaitable<Result> send_head();
 

@@ -54,7 +54,10 @@ asio::awaitable<Result> Response::send_head() {
     co_return co_await transport_->write_head(status_, headers_);
 }
 
-asio::awaitable<Result> Response::write(std::span<const std::byte> data) {
+asio::awaitable<Result> Response::write(Result started, std::span<const std::byte> data) {
+    if (!started) {
+        co_return started;
+    }
     if (state_ == State::finished) {
         co_return std::unexpected(Error{.message = "write after the response finished"});
     }
@@ -68,7 +71,10 @@ asio::awaitable<Result> Response::write(std::span<const std::byte> data) {
     co_return written;
 }
 
-asio::awaitable<Result> Response::flush() {
+asio::awaitable<Result> Response::flush(Result started) {
+    if (!started) {
+        co_return started;
+    }
     if (state_ == State::finished) {
         co_return Result{};
     }
@@ -101,22 +107,10 @@ asio::awaitable<Result> Response::text(std::string_view body) {
     co_return co_await writer(Status::ok, mime::text).write(body);
 }
 
-asio::awaitable<Result> BodyWriter::write(std::span<const std::byte> data) {
-    if (!started_) {
-        co_return started_;
-    }
-    co_return co_await response_->write(data);
-}
+asio::awaitable<Result> BodyWriter::write(std::span<const std::byte> data) { return response_->write(started_, data); }
 
-asio::awaitable<Result> BodyWriter::write(std::string_view text) {
-    co_return co_await write(std::as_bytes(std::span{text}));
-}
+asio::awaitable<Result> BodyWriter::write(std::string_view text) { return write(std::as_bytes(std::span{text})); }
 
-asio::awaitable<Result> BodyWriter::flush() {
-    if (!started_) {
-        co_return started_;
-    }
-    co_return co_await response_->flush();
-}
+asio::awaitable<Result> BodyWriter::flush() { return response_->flush(started_); }
 
 }  // namespace ki
