@@ -29,7 +29,6 @@ Result fail(Status status, std::string message) { return std::unexpected(ki::Err
 
 }  // namespace
 
-// T1.1
 TEST_CASE("text answers 200 with plain text") {
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run(
@@ -43,6 +42,7 @@ TEST_CASE("text answers 200 with plain text") {
     REQUIRE(out.bytes_written == 5);
 }
 
+// T1.1
 TEST_CASE("a handler that writes nothing still sends 200 when the response finishes") {
     auto request = ki::test::make_request("GET", "/");
     auto out = Recorder::run([](Request&, Response&) -> asio::awaitable<Result> { co_return Result{}; }, request);
@@ -245,6 +245,36 @@ TEST_CASE("a writer sends its status and content type, then each part of the bod
     REQUIRE(out.headers.get_all("Content-Type") == std::vector<std::string_view>{"text/csv; charset=utf-8"});
     REQUIRE(out.body == "a,b\nc,d\n");
     REQUIRE(out.head_writes == 1);
+}
+
+TEST_CASE("a handler can return what a writer started", "[REQ-KISERVE-033]") {
+    auto request = ki::test::make_request("GET", "/");
+    const bool flush = GENERATE(false, true);
+    auto out = Recorder::run(
+        [flush](Request&, Response& res) {
+            return flush ? res.writer(Status::created, ki::mime::csv).flush()
+                         : res.writer(Status::created, ki::mime::csv).write("a,b\n");
+        },
+        request);
+    REQUIRE(out.result);
+    REQUIRE(out.status == Status::created);
+    REQUIRE(out.body == (flush ? "" : "a,b\n"));
+}
+
+// The test above can pass by luck without a sanitizer; here a writer that changed shows whether it is still used.
+TEST_CASE("a call to a writer does not use it once made", "[REQ-KISERVE-033]") {
+    auto request = ki::test::make_request("GET", "/");
+    const bool flush = GENERATE(false, true);
+    auto out = Recorder::run(
+        [flush](Request&, Response& res) -> asio::awaitable<Result> {
+            auto writer = res.writer(Status::ok, ki::mime::csv);
+            auto sending = flush ? writer.flush() : writer.write("a,b\n");
+            writer = res.writer(Status::ok, ki::mime::csv);  // cannot start: the headers are fixed
+            co_return co_await std::move(sending);
+        },
+        request);
+    REQUIRE(out.result);
+    REQUIRE(out.body == (flush ? "" : "a,b\n"));
 }
 
 TEST_CASE("a response without a body gets no content type", "[REQ-KISERVE-033]") {
