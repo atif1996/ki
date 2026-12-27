@@ -108,7 +108,9 @@ asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
 }
 
 asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {
-    if (auto set = res.set_headers({{"Cache-Control", "no-store"}}); !set) {
+    auto headers = res.headers();  // keeps what middleware set, such as a trace ID
+    (void)headers.set("Cache-Control", "no-store");
+    if (auto set = res.set_headers(std::move(headers)); !set) {
         co_return set;
     }
     auto out = res.writer(ki::Status::ok, ki::mime::csv);
@@ -231,10 +233,17 @@ TEST_CASE("README: a handler takes a form and redirects", "[REQ-KISERVE-035]") {
 
 TEST_CASE("README: a handler sends a body in parts", "[REQ-KISERVE-033]") {
     auto request = ki::test::make_request("GET", "/");
-    const auto out = ki::test::Recorder::run(export_rows, request);
+    const ki::Middleware trace = [](ki::Handler next) -> ki::Handler {
+        return [next = std::move(next)](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
+            REQUIRE(res.set_headers({{"X-Trace-Id", "7"}}));
+            co_return co_await next(req, res);
+        };
+    };
+    const auto out = ki::test::Recorder::run(trace(export_rows), request);
     REQUIRE(out.result);
     REQUIRE(out.headers.get("Content-Type") == "text/csv; charset=utf-8");
     REQUIRE(out.headers.get("Cache-Control") == "no-store");
+    REQUIRE(out.headers.get("X-Trace-Id") == "7");
     REQUIRE(out.body == "id,name\n1,chest\n");
 }
 

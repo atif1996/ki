@@ -53,8 +53,14 @@ public:
     [[nodiscard]] std::uint64_t bytes_written() const noexcept { return bytes_written_; }
     [[nodiscard]] const Headers& headers() const noexcept { return headers_; }
 
-    // set_headers replaces all headers, those that middleware set included; to keep them, change a copy of headers()
-    // and pass that. It fails and changes nothing if one is invalid, or after writer or write_header fixed the headers.
+    // set_headers replaces every header. Pass a changed copy of headers(), not a new list, or what middleware set, such
+    // as trace IDs and cookies, is lost:
+    //
+    //     auto headers = res.headers();
+    //     (void)headers.set("Cache-Control", "no-store");
+    //     auto set = res.set_headers(std::move(headers));
+    //
+    // It fails and changes nothing if a header is invalid, or after writer or write_header fixed them.
     [[nodiscard]] KI_EXPORT Result set_headers(Headers headers);
     // set_content_type is for a response without a body, such as one to HEAD; writer sets the type of a body.
     [[nodiscard]] KI_EXPORT Result set_content_type(ContentType type);

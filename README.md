@@ -118,20 +118,27 @@ asio::awaitable<ki::Result> sign_up(ki::Request& req, ki::Response& res) {
 sent, use `req.has_content_type(ki::mime::json)`, which ignores case and parameters such as `charset`. It is only what
 the client claims, so check the body too.
 
-Set headers once, before `res.writer`, with `res.set_headers({{"Cache-Control", "no-store"}, {"Vary", "Origin"}})`. It
-replaces all that were set before, so where middleware sets some too, add to a copy of them:
+To set headers, start from the ones the response already has, change them, and set them before `res.writer`:
 
 ```cpp
-auto headers = res.headers();
-(void)headers.add("Set-Cookie", "theme=dark");  // add keeps other values of the name, set replaces them
-(void)res.set_headers(std::move(headers));
+auto headers = res.headers();                    // a copy, with what middleware set
+(void)headers.set("Cache-Control", "no-store");  // replaces the values of the name
+(void)headers.add("Set-Cookie", "theme=dark");   // keeps them, for a header with several values
+if (auto set = res.set_headers(std::move(headers)); !set) {
+    co_return set;
+}
 ```
+
+`res.set_headers` replaces every header. Given a new list, as in `res.set_headers({{"Cache-Control", "no-store"}})`, it
+drops the trace IDs, cookies and security headers that middleware set, without an error. Do that only to start afresh.
 
 For a body in parts, keep the writer:
 
 ```cpp
 asio::awaitable<ki::Result> export_rows(ki::Request&, ki::Response& res) {
-    if (auto set = res.set_headers({{"Cache-Control", "no-store"}}); !set) {
+    auto headers = res.headers();  // keeps what middleware set, such as a trace ID
+    (void)headers.set("Cache-Control", "no-store");
+    if (auto set = res.set_headers(std::move(headers)); !set) {
         co_return set;
     }
     auto out = res.writer(ki::Status::ok, ki::mime::csv);
