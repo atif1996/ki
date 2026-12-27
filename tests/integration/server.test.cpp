@@ -297,6 +297,27 @@ TEST_CASE("a handler's error is answered with its status and message", "[REQ-KIS
     REQUIRE(server.errors()[0].cause == std::errc::file_exists);
 }
 
+TEST_CASE("a response cut short is reported even without a cause", "[REQ-KISERVE-006]") {
+    TestServer server{[](Request&, Response& res) -> Task {
+        (void)co_await res.writer(ki::Status::ok, ki::mime::csv).write(std::string(10'000, 'a'));
+        co_return std::unexpected(ki::Error{.message = "row 512 is corrupt"});
+    }};
+    REQUIRE_FALSE(Client{server.endpoint}.request(get("/")).ended);
+    REQUIRE(server.errors().size() == 1);
+    REQUIRE(server.errors()[0].message == "row 512 is corrupt");
+}
+
+TEST_CASE("an error may not be stored where the response might not", "[REQ-KISERVE-006]") {
+    TestServer server{[](Request& req, Response& res) -> Task {
+        (void)res.set_headers({{"Cache-Control", std::string{req.query().get("cache").value_or("")}}});
+        co_return std::unexpected(ki::Error{.status = ki::Status::not_found});
+    }};
+    Client client{server.endpoint};
+    REQUIRE(client.request(get("/?cache=no-store")).header("Cache-Control") == "no-store");
+    REQUIRE(client.request(get("/?cache=private,+max-age=60")).header("Cache-Control") == "no-store");
+    REQUIRE_FALSE(client.request(get("/?cache=max-age=60")).headers.contains("Cache-Control"));
+}
+
 TEST_CASE("a handler that throws ends only its own connection", "[REQ-KISERVE-006]") {
     ki::Router router = routes();
     router.get("/throw", [](Request&, Response&) -> Task {

@@ -401,6 +401,56 @@ TEST_CASE("a time limit is answered 503 when what was written is not sent yet", 
     REQUIRE(reply.body.find("a,b") == std::string::npos);
 }
 
+TEST_CASE("a long body written after the time limit is answered 503", "[REQ-KISERVE-023]") {
+    TestServer server{[](Request& req, Response& res) -> Task {
+                          std::this_thread::sleep_for(200ms);  // work that cannot be cancelled
+                          (void)co_await pause(0ms);
+                          auto sent = co_await res.text(std::string(10'000, 'a'));
+                          co_return req.path() == "/ignored" ? Result{} : sent;
+                      },
+                      {.request_timeout = 50ms}};
+    Client client{server.endpoint};
+    for (const auto* path : {"/", "/ignored"}) {
+        CAPTURE(path);
+        const auto reply = client.request(get(path));
+        REQUIRE(reply.status == 503);
+        REQUIRE(reply.ended);
+    }
+}
+
+TEST_CASE("nothing succeeds on a response after a write failed", "[REQ-KISERVE-006]") {
+    std::promise<std::vector<bool>> later;
+    TestServer server{[&](Request&, Response& res) -> Task {
+        auto out = res.writer(ki::Status::ok, ki::mime::binary);
+        while (co_await out.write(std::string(100'000, 'a'))) {
+        }
+        std::vector<bool> worked;
+        worked.push_back((co_await out.flush()).has_value());
+        worked.push_back((co_await out.write("a")).has_value());
+        worked.push_back((co_await out.flush()).has_value());
+        later.set_value(worked);
+        co_return Result{};
+    }};
+    Client client{server.endpoint};
+    client.send(get("/"));
+    client.receive();
+    client.reset();
+    REQUIRE(later.get_future().get() == std::vector<bool>{false, false, false});
+}
+
+TEST_CASE("a failure is reported although the client closed its sending side", "[REQ-KISERVE-006]") {
+    TestServer server{[](Request&, Response&) -> Task {
+        (void)co_await pause(1h);  // ends when the client closes its side
+        co_return std::unexpected(ki::Error{.cause = std::make_error_code(std::errc::io_error)});
+    }};
+    Client client{server.endpoint};
+    client.send(get("/"));
+    client.close_sending();
+    REQUIRE(client.read().status == 500);
+    REQUIRE(server.errors().size() == 1);
+    REQUIRE(server.errors()[0].cause == std::errc::io_error);
+}
+
 TEST_CASE("a time limit ends a response that is still being sent", "[REQ-KISERVE-023]") {
     TestServer server{[](Request&, Response& res) -> Task {
                           auto out = res.writer(ki::Status::ok, ki::mime::binary);

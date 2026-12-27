@@ -147,8 +147,8 @@ public:
     }
 
     asio::awaitable<Result> write_body(std::span<const std::byte> data) override {
-        if (broken_) {
-            co_return broken("the response already failed");
+        if (failure_) {
+            co_return std::unexpected(*failure_);
         }
         written_ += data.size();
         if (bodiless_ && !data.empty()) {
@@ -170,12 +170,15 @@ public:
     }
 
     asio::awaitable<Result> flush() override {
+        if (failure_) {
+            co_return std::unexpected(*failure_);
+        }
         co_return sent_&& pending_.empty() ? Result{} : co_await send({}, false);
     }
 
     asio::awaitable<Result> finish() override {
-        if (broken_) {
-            co_return broken("the response already failed");
+        if (failure_) {
+            co_return std::unexpected(*failure_);
         }
         if (declared_ && written_ < *declared_ && !is_head_ && !bodiless_) {
             co_return broken("the handler wrote less than its Content-Length");
@@ -185,14 +188,17 @@ public:
 
 private:
     Result broken(std::string_view why) {
-        broken_ = true;
-        return std::unexpected(
-            Error{.message = std::string{why}, .cause = std::make_error_code(std::errc::protocol_error)});
+        failure_ = Error{.message = std::string{why}, .cause = std::make_error_code(std::errc::protocol_error)};
+        return std::unexpected(*failure_);
     }
 
     asio::awaitable<Result> send(std::span<const std::byte> data, bool last) {
         std::string head;
         if (!sent_) {
+            if (co_await c_.must_stop()) {
+                failure_ = cancelled();
+                co_return std::unexpected(*failure_);
+            }
             head = commit(last);
         }
         const auto size = pending_.size() + data.size();
@@ -210,8 +216,7 @@ private:
         auto sent = co_await c_.write_all(parts);
         pending_.clear();
         if (!sent) {
-            // Ending the response as usual would make it look complete.
-            broken_ = true;
+            failure_ = sent.error();
         }
         co_return sent;
     }
@@ -269,7 +274,9 @@ private:
     std::uint64_t written_ = 0;
     bool bodiless_ = false;
     bool chunked_ = false;
-    bool broken_ = false;
+    // Why the response cannot go on. Everything after fails with it, since ending the response as usual would make it
+    // look complete.
+    std::optional<Error> failure_{};
 };
 
 Connection::Connection(std::shared_ptr<ServerState> server, tcp::socket socket, std::uint64_t id)
@@ -371,10 +378,12 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
     } else if (ended.result) {
         ended.result = co_await response.finish();
     }
-    if (!ended.result) {
-        // What a client did to its own request is not news, unless it cut a response short.
-        const bool by_client = client_left_ || (timed_out_ && !sent);
-        if (ended.result.error().cause && !by_client) {
+    if (!ended.result && !ended.exception) {
+        // What a client did to its own request is not news, unless it cut a response short by stalling.
+        const auto& cause = ended.result.error().cause;
+        const bool by_client =
+            (client_left_ || (timed_out_ && !sent)) && (!cause || cause == std::errc::operation_canceled);
+        if ((cause || sent) && !by_client) {
             server_->report(ended.result.error());
         }
     }
@@ -396,9 +405,14 @@ asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, co
     Response response{std::make_unique<Writer>(*this, head.method == "HEAD", keep_alive, sent)};
     // Headers from middleware still apply, but not those that described the response being replaced.
     auto headers = prepared;
+    const bool secret =
+        has_token(prepared, "Cache-Control", "no-store") || has_token(prepared, "Cache-Control", "private");
     for (const auto* name : {"Content-Length", "Content-Encoding", "Content-Range", "Accept-Ranges", "ETag",
                              "Last-Modified", "Cache-Control"}) {
         headers.remove(name);
+    }
+    if (secret) {
+        (void)headers.set("Cache-Control", "no-store");
     }
     (void)headers.set("X-Content-Type-Options", "nosniff");
     (void)response.set_headers(std::move(headers));
