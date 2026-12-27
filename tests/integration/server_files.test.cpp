@@ -57,6 +57,14 @@ TEST_CASE("a file of over 100 MB arrives unchanged", "[REQ-KISERVE-024]") {
     REQUIRE(client.request(get("/large.bin", "Range: bytes=-3\r\n")).body.size() == 3);
 }
 
+TEST_CASE("a name that is not UTF-8 is not found, and not reported as a failure", "[REQ-KISERVE-025]") {
+    Site site;
+    Client client{site.server.endpoint};
+    REQUIRE(client.request(get("/%FF")).status == 404);
+    REQUIRE(client.request(get("/docs/%80.html")).status == 404);
+    REQUIRE(site.server.errors().empty());
+}
+
 TEST_CASE("an interrupted download resumes", "[REQ-KISERVE-027]") {
     constexpr std::uint64_t size = 5'000'000;
     Site site;
