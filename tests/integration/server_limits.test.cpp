@@ -104,3 +104,22 @@ TEST_CASE("a malformed chunk ends the request and the connection", "[REQ-KISERVE
     REQUIRE(client.read().status == 400);
     REQUIRE(client.closed());
 }
+
+TEST_CASE("a malformed chunk is refused without waiting for more", "[REQ-KISERVE-008]") {
+    // Each ends with the byte that makes it malformed.
+    const auto* const body = GENERATE("FFFFFFFFFFFFFFFFF", "5;\x01", "5\r\nhelloX");
+    const bool with_head = GENERATE(true, false);
+    CAPTURE(body, with_head);
+    TestServer server{routes(), {.stall_timeout = 1min}};
+    Client client{server.endpoint};
+    const std::string head = "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
+    if (with_head) {
+        client.send(head + body);
+    } else {
+        client.send(head);
+        client.send(body);
+    }
+    const auto reply = client.read();
+    REQUIRE(reply.status == 400);
+    REQUIRE(reply.header("Connection") == "close");
+}

@@ -88,7 +88,11 @@ public:
             if (c_.request_complete_) {
                 co_return std::size_t{0};
             }
-            if (c_.input_.empty()) {
+            // Before waiting, as this also reports what an earlier parse found malformed.
+            if (auto parsed = c_.parse_body(); !parsed) {
+                co_return std::unexpected(std::move(parsed.error()));
+            }
+            if (c_.body_.empty() && !c_.request_complete_) {
                 if (std::exchange(c_.expects_continue_, false)) {
                     std::array parts{asio::buffer(std::string_view{"HTTP/1.1 100 Continue\r\n\r\n"})};
                     if (auto sent = co_await c_.write_all(parts); !sent) {
@@ -101,9 +105,6 @@ public:
                 if (!more) {
                     co_return std::unexpected(std::move(more.error()));
                 }
-            }
-            if (auto parsed = c_.parse_body(); !parsed) {
-                co_return std::unexpected(std::move(parsed.error()));
             }
         }
         const auto part = std::as_bytes(std::span{c_.body_}).subspan(c_.body_taken_);
