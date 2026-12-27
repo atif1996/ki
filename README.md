@@ -289,8 +289,6 @@ import ki.log;    // link ki::log_module
 import ki.test;   // link ki::test_module
 ```
 
-The server, file serving, `ki::timeout` and `ki::body_limit` are available only from the headers.
-
 The build decides whether to make them. With `KI_MODULES=AUTO`, the default, CMake compiles a module that
 exports an Asio coroutine and a file that imports it, and builds ki's modules only if that works; otherwise it
 prints why and carries on with headers. `KI_MODULES=ON` makes a failed check an error, and `OFF` skips it.
