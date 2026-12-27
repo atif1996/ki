@@ -89,7 +89,7 @@ Handler method_not_allowed_of(const RouterState& state, std::vector<std::string>
 }
 
 // next_route_path is the path a mounted router sees: what the parent's catch-all matched.
-std::string next_route_path(const RouteContext& context) { return "/" + context.rest_path; }
+std::string next_route_path(const RouteContext& context) { return "/" + context.rest_path.value_or(""); }
 
 void record_match(RouteContext& context, const detail::FindState& found) {
     context.route_params.keys = found.keys;
@@ -97,8 +97,11 @@ void record_match(RouteContext& context, const detail::FindState& found) {
     for (const auto value : found.values) {
         context.route_params.values.push_back(detail::decode_value(value));
     }
-    context.rest_path.clear();
-    if (!found.keys.empty() && found.keys.back() == "*" && found.values.size() >= found.keys.size()) {
+    context.rest_path.reset();
+}
+
+void record_rest(RouteContext& context, const detail::Endpoint& endpoint, const detail::FindState& found) {
+    if (endpoint.catch_all && !found.keys.empty() && found.values.size() >= found.keys.size()) {
         context.rest_path = std::string{found.values[found.keys.size() - 1]};
     }
 }
@@ -135,6 +138,7 @@ asio::awaitable<Result> route_request(std::shared_ptr<RouterState> state, Reques
     record_match(context, found);
     if (node) {
         if (const auto endpoint = handler_for(node->get(), method)) {
+            record_rest(context, *endpoint, found);
             const auto& params = context.route_params;
             for (std::size_t i = 0; i < params.keys.size() && i < params.values.size(); ++i) {
                 context.url_params.add(params.keys[i], params.values[i]);
@@ -294,6 +298,7 @@ std::optional<std::reference_wrapper<detail::Node>> add_route(const std::shared_
     detail::Endpoint endpoint{.endpoint = registration.handler,
                               .id = registration.id != 0 ? registration.id : shared.next_id++,
                               .pattern = std::string{registration.pattern},
+                              .catch_all = routing.ends_with('*'),
                               .param_keys = std::move(*keys)};
     if (state->is_inline) {
         state->handler = router_handler(state);
@@ -328,6 +333,7 @@ std::optional<std::string> find_in(const RouterState& state, RouteContext& conte
     if (!endpoint) {
         return std::nullopt;
     }
+    record_rest(context, *endpoint, found);
     for (std::size_t i = 0; i < context.route_params.keys.size() && i < context.route_params.values.size(); ++i) {
         context.url_params.add(context.route_params.keys[i], context.route_params.values[i]);
     }

@@ -325,8 +325,10 @@ Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor
             co_return std::unexpected(Error{.status = Status::method_not_allowed});
         }
         const auto& route = req.route();
-        std::string routed = route.rest_path;
-        if (!route.active) {
+        std::string routed;
+        if (route.rest_path) {
+            routed = *route.rest_path;
+        } else {
             routed = route.route_path.empty() ? detail::routing_path(req.raw_path()) : route.route_path;
             // strip_prefix leaves no slash when its prefix ends in one.
             if (routed.starts_with('/')) {

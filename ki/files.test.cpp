@@ -204,6 +204,39 @@ TEST_CASE("files can be served behind a prefix, a mount or nothing", "[REQ-KISER
     REQUIRE(fetch(outer, "/outer/mounted/docs/index.html") == "docs");
 }
 
+TEST_CASE("a file is named by the route's catch-all, or by the whole path", "[REQ-KISERVE-025]") {
+    Site site;
+    const auto files = ki::serve_files(site.folder.path / "site", site.pool.get_executor());
+    site.router.get("/named/{path...}", files);
+    site.router.get("/notes.TXT", files);
+    site.router.get("/docs/{file}", files);
+    site.router.get("/one/{file}", files);
+    site.router.get("/pattern/{file:.*}", files);
+    site.router.mount("/mounted", files);
+    ki::Router sub;
+    sub.get("/notes.TXT", files);
+    site.router.mount("/sub", sub);
+    site.router.not_found(files);
+    REQUIRE(site.router.errors().empty());
+
+    REQUIRE(site.get("/named/notes.TXT").body == "0123456789");
+    REQUIRE(site.get("/named/docs/index.html").body == "docs");
+    REQUIRE(site.get("/named/with%20space.txt").body == "spaced");
+    REQUIRE(site.get("/named/").body == "<h1>home</h1>");
+    REQUIRE(site.status("/named/none.txt") == Status::not_found);
+    REQUIRE(site.status("/named/..%2Fsecret.txt") == Status::not_found);
+
+    REQUIRE(site.get("/notes.TXT").body == "0123456789");
+    REQUIRE(site.get("/docs/index.html").body == "docs");
+    REQUIRE(site.status("/one/notes.TXT") == Status::not_found);
+    REQUIRE(site.status("/pattern/notes.TXT") == Status::not_found);
+    REQUIRE(site.get("/sub/notes.TXT").body == "0123456789");
+    REQUIRE(site.get("/mounted").body == "<h1>home</h1>");
+
+    REQUIRE(site.get("/data.unknown").body == "data");
+    REQUIRE(site.status("/none.txt") == Status::not_found);
+}
+
 TEST_CASE("a client with the current version is not sent it again", "[REQ-KISERVE-026]") {
     Site site;
     const auto first = site.get("/files/notes.TXT");

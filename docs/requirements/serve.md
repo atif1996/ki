@@ -248,8 +248,9 @@ executor the application chooses.
 
 ### REQ-KISERVE-025 — Serving a folder
 
-ki shall serve the files under a folder, and shall never send a file outside it, however it is named: with `..`,
-escapes, backslashes or symbolic links. It shall never list a folder.
+ki shall serve the files under a folder, named by what the route's catch-all matched, or by the request's path when the
+route has none. It shall never send a file outside the folder, however it is named: with `..`, escapes, backslashes or
+symbolic links. It shall never list a folder.
 
 **Verification:** test.
 **Notes:** Does not hold against someone who can change links in the folder while it is served.

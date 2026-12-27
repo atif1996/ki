@@ -39,6 +39,7 @@ struct Endpoint {
     std::vector<Middleware> middlewares{};  // inline middlewares, for walk()
     std::uint64_t id = 0;                   // identifies the registered handler; a mount's stub shares the mount's id
     std::string pattern{};
+    bool catch_all = false;  // the pattern ends in "*" or "{name...}"
     std::vector<std::string> param_keys{};
 };
 

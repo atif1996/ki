@@ -35,10 +35,11 @@ KI_EXPORT asio::awaitable<Result> send_file(Request& req, Response& res, std::fi
 //
 //     router.subtree("/docs/", ki::serve_files("public/docs", pool.get_executor()));
 //
-// The file is named by what the route's wildcard matched. A folder answers with its index.html, and never with a
-// list of its files. Nothing outside folder is sent, whether named with "..", escapes or a symbolic link. Every file
-// in it is, hidden ones included, so keep secrets elsewhere. That check and opening the file are two steps, so do not
-// serve a folder in which someone you do not trust can create links.
+// The file is named by what the route's wildcard matched, or by the whole path for a route without one, so
+// "/favicon.ico" sends that file. A folder answers with its index.html, and never with a list of its files. Nothing
+// outside folder is sent, whether named with "..", escapes or a symbolic link. Every file in it is, hidden ones
+// included, so keep secrets elsewhere. That check and opening the file are two steps, so do not serve a folder in which
+// someone you do not trust can create links.
 [[nodiscard]] KI_EXPORT Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor,
                                             FileOptions options = {});
 
