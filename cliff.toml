@@ -2,7 +2,8 @@
 # release.yml runs: git-cliff --strip header <previous full release>..<tag>,
 # into notes.md. Pre-releases get no notes.
 # Commits on main are squash-merged PRs: the title, then the description. Each PR
-# is one line, with the "Release notes" section of its description below it.
+# is one line, with the "Release notes" section of its description below it. That
+# is read from raw_message: body ends at the first paragraph that looks like a footer.
 
 [changelog]
 header = ""
@@ -12,8 +13,8 @@ body = """
 {% for commit in commits %}
 - {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first }}\
 {% if commit.breaking %} (breaking){% endif %}\
-{% if commit.body and commit.body is containing("## Release notes") %}\
-{% set notes = commit.body | split(pat="## Release notes") | last | split(pat="\n## ") | first | trim %}\
+{% if commit.raw_message is containing("## Release notes") %}\
+{% set notes = commit.raw_message | split(pat="## Release notes") | last | split(pat="\n## ") | first | trim %}\
 {% if notes %}
 {% for line in notes | split(pat="\n") %}
 {% if line | trim %}{{ "  " }}{{ line | trim_end }}{% endif %}\

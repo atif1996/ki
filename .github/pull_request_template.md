@@ -9,8 +9,7 @@
 <!-- One or two sentences. -->
 
 <!-- Below: features added and bugs fixed, for users, one per bullet, and the issues closed.
-     Leave the bullets out if users see no change. Start every line with "- ": a line that starts
-     with "Closes #" ends the section in the generated notes. -->
+     Leave the bullets out if users see no change. -->
 
 ## Release notes
 
