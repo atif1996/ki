@@ -9,10 +9,15 @@ module;
 export module ki;
 
 export namespace ki {
+using ki::body_limit;
+using ki::BodyWriter;
+using ki::CancelCause;
 using ki::chain;
+using ki::ContentType;
 using ki::Context;
 using ki::ContextKey;
 using ki::Error;
+using ki::FileOptions;
 using ki::FormOptions;
 using ki::Handler;
 using ki::Headers;
@@ -32,14 +37,36 @@ using ki::RouteContext;
 using ki::RouteEndpoint;
 using ki::RouteParams;
 using ki::Router;
+using ki::send_file;
+using ki::serve_files;
+using ki::Server;
+using ki::ServerOptions;
 using ki::Status;
 using ki::strip_prefix;
+using ki::timeout;
 using ki::valid_header_name;
 using ki::valid_header_value;
 using ki::version;
 using ki::walk;
 using ki::WalkFn;
 }  // namespace ki
+
+export namespace ki::mime {
+using ki::mime::binary;
+using ki::mime::css;
+using ki::mime::csv;
+using ki::mime::dicom;
+using ki::mime::dicom_json;
+using ki::mime::form;
+using ki::mime::html;
+using ki::mime::javascript;
+using ki::mime::jpeg;
+using ki::mime::json;
+using ki::mime::pdf;
+using ki::mime::png;
+using ki::mime::svg;
+using ki::mime::text;
+}  // namespace ki::mime
 
 export namespace ki::url {
 using ki::url::Component;

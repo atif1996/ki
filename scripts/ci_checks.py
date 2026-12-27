@@ -2,11 +2,12 @@
 """Phase 0 repository checks for ki.
 
 Subcommands:
-    policy     T0.13: no ``throw`` or ``substr`` in the library sources.
+    policy     T0.13: no ``throw``, ``substr`` or loop conditions GCC miscompiles in the library sources.
     versions   T0.9: CMakeLists.txt, vcpkg.json and the Conan recipe agree on the version.
     deps       T0.12: the Conan graph and vcpkg manifest contain no forbidden dependencies.
     consumers  T0.5, T0.7, T0.8a, T0.12: install ki with plain CMake, then build and run a
                find_package consumer and an add_subdirectory consumer against it.
+    fuzz       T6.8: build the fuzzers with the Clang in CXX and run each for a time.
 """
 
 import argparse
@@ -34,6 +35,8 @@ def strip_comments_and_strings(source):
     return pattern.sub(lambda m: "\n" * m.group(0).count("\n"), source)
 
 
+FUZZERS = ("http1_parser", "file_headers")
+
 POLICY_RULES = {
     "throw": re.compile(r"\bthrow\b"),
     # substr throws std::out_of_range; ki::detail::sub clamps instead.
@@ -41,8 +44,19 @@ POLICY_RULES = {
 }
 
 
+def loop_conditions(code):
+    """Yield the offset and text of each while and for loop's parentheses, however many lines they span."""
+    for loop in re.finditer(r"\b(?:while|for)\s*\(", code):
+        depth = 0
+        for end in range(loop.end() - 1, len(code)):
+            depth += {"(": 1, ")": -1}.get(code[end], 0)
+            if depth == 0:
+                yield loop.start(), code[loop.end():end]
+                break
+
+
 def check_policy(_args):
-    """Fail if library headers or sources throw or call substr."""
+    """Fail if library headers or sources break a policy rule."""
     offenders = []
     for directory in ("ki",):
         for path in sorted((ROOT / directory).rglob("*")):
@@ -54,10 +68,15 @@ def check_policy(_args):
                 for rule, pattern in POLICY_RULES.items():
                     if pattern.search(line):
                         offenders.append(f"{path.relative_to(ROOT)}:{lineno} ({rule})")
+            for start, condition in loop_conditions(code):
+                # GCC 15 evaluates the co_await whatever the other operand is, in a loop's condition only.
+                if re.search(r"\bco_await\b", condition) and re.search(r"&&|\|\|", condition):
+                    offenders.append(f"{path.relative_to(ROOT)}:{code.count(chr(10), 0, start) + 1} "
+                                     "(co_await with && or || in a loop condition)")
     if offenders:
         print("not allowed in ki's library code:", *offenders, sep="\n  ")
         return 1
-    print("policy: no throw or substr in the library code under ki/")
+    print("policy: the library code under ki/ follows every rule")
     return 0
 
 
@@ -145,6 +164,21 @@ def check_consumers(args):
     return 0
 
 
+def check_fuzz(args):
+    """Build the fuzzers and run each; a finding is written to the work directory and fails the check."""
+    work = Path(args.work_dir).resolve()
+    run(["cmake", "-S", ROOT, "-B", work, "-DCMAKE_BUILD_TYPE=Release", "-DKI_BUILD_TESTS=OFF", "-DKI_BUILD_FUZZERS=ON",
+         "-DKI_MODULES=OFF", f"-DCMAKE_PREFIX_PATH={Path(args.deps).resolve()}"])
+    for name in FUZZERS:
+        corpus = work / "corpus" / name
+        corpus.mkdir(parents=True, exist_ok=True)
+        run(["cmake", "--build", work, "--target", f"ki_fuzz_{name}", "--parallel"])
+        run([find_executable(work, f"ki_fuzz_{name}"), corpus, f"-dict={ROOT / 'tests' / 'fuzz' / 'http.dict'}",
+             f"-max_total_time={args.seconds}", "-max_len=4096", "-print_final_stats=1",
+             f"-artifact_prefix={work}/{name}-"])
+    return 0
+
+
 def main():
     """Parse arguments and dispatch to the selected check."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -160,6 +194,11 @@ def main():
     consumers.add_argument("--shared", action="store_true")
     consumers.add_argument("--work-dir", default=str(ROOT / "build" / "consumer-check"))
     consumers.set_defaults(func=check_consumers)
+    fuzz = sub.add_parser("fuzz")
+    fuzz.add_argument("--deps", required=True, help="directory holding the dependencies' CMake config files")
+    fuzz.add_argument("--seconds", type=int, default=60)
+    fuzz.add_argument("--work-dir", default=str(ROOT / "build" / "fuzz"))
+    fuzz.set_defaults(func=check_fuzz)
     args = parser.parse_args()
     return args.func(args)
 

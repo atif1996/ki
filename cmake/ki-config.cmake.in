@@ -3,6 +3,8 @@
 include(CMakeFindDependencyMacro)
 find_dependency(asio CONFIG)
 find_dependency(re2 CONFIG)
+find_dependency(llhttp CONFIG)
+include("${CMAKE_CURRENT_LIST_DIR}/ki-llhttp.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/ki-targets.cmake")
 # The module targets (ki::ki_module, ...) exist when ki was built with them, and only builds that can compile

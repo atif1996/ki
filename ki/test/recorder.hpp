@@ -43,7 +43,7 @@ public:
     KI_TEST_EXPORT static Recorded run(const Handler& handler, Request& request);
 
     // run with cancel_after cancels the handler's pending operation once the delay passes; the handler sees
-    // asio::error::operation_aborted, as it would when a client disconnects.
+    // an error equal to std::errc::operation_canceled, as it would when a client disconnects.
     KI_TEST_EXPORT static Recorded run(const Handler& handler, Request& request,
                                        std::chrono::milliseconds cancel_after);
 

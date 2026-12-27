@@ -1,7 +1,7 @@
 # Requirements
 
 One file per area, for example `router.md` for `REQ-KIROUTE`. Areas: `KIBLD` build and packaging,
-`KIHTTP` requests and responses, `KIROUTE` routing, `KILOG` logging. IDs are never reused or renumbered.
+`KIHTTP` requests and responses, `KIROUTE` routing, `KILOG` logging, `KISERVE` serving connections. IDs are never reused or renumbered.
 
 Each requirement is a `###` heading with its ID; `tools/pr_check.py` reads no other heading level.
 
