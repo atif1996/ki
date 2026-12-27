@@ -51,8 +51,8 @@ response without a body shall get no content type unless its handler set one.
 
 ### REQ-KISERVE-034 — Starting a body
 
-If the status and headers of a response were already fixed, or the content type is not a valid header value, starting a
-body shall change nothing, and writing it shall fail and send nothing.
+If the status and headers of a response were already fixed, or the content type does not name a type and subtype,
+starting a body shall change nothing, and writing it shall fail and send nothing.
 
 **Verification:** test.
 
@@ -89,7 +89,9 @@ ki shall send `100 Continue`, to a client that waits for it, only when the handl
 An error returned by a handler shall be answered with its status and message, and its cause given only to the
 application. A handler that throws shall end at most its own connection; if nothing was sent, the answer shall be 500
 without the exception's text. A failure after part of the response was sent shall never leave the client with what looks
-like a complete response. An application callback that fails while it is told of a failure shall not affect serving.
+like a complete response, and shall be given to the application unless the client caused it. An error that replaces a
+response marked `no-store` or `private` shall be marked `no-store`. An application callback that fails while it is told
+of a failure shall not affect serving.
 
 **Verification:** test.
 
@@ -213,15 +215,16 @@ shutdown was not clean.
 ### REQ-KISERVE-021 — Client gone
 
 When a client disconnects, ki shall cancel its handler, once the request has arrived in full or when the handler next
-reads the body.
+reads the body. This may fail for a client that sent more after its request.
 
 **Verification:** test.
 
 ### REQ-KISERVE-022 — Request context
 
 A request's context shall give its deadline, whether and why it was cancelled, and a stop token that other threads can
-check. A cancelled handler shall see a cancellation error from what it awaits. If the handler lets that error
-escape as an exception, ki shall treat it as an error the handler returned.
+check. A time limit around part of a request shall cancel only that part. A cancelled handler shall see a cancellation
+error from what it awaits. If the handler lets that error escape as an exception, ki shall treat it as an error the
+handler returned.
 
 **Verification:** test.
 
