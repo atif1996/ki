@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 // KI_LIFETIMEBOUND makes Clang warn when a call's result outlives this argument.
@@ -38,7 +39,8 @@ class BodyWriter {
 public:
     KI_EXPORT asio::awaitable<Result> write(std::span<const std::byte> data KI_LIFETIMEBOUND);
     KI_EXPORT asio::awaitable<Result> write(std::string_view text KI_LIFETIMEBOUND);
-    template <std::same_as<std::string> Text>
+    template <typename Text>
+        requires std::same_as<std::remove_const_t<Text>, std::string>
     asio::awaitable<Result> write(Text&& text) {
         return write_owned(std::forward<Text>(text));
     }
@@ -80,6 +82,8 @@ public:
     // It fails and changes nothing if a header is invalid, or after writer or write_header fixed them.
     [[nodiscard]] KI_EXPORT Result set_headers(Headers headers);
     // set_content_type is for a response without a body, such as one to HEAD; writer sets the type of a body.
+    // It fails and changes nothing if type does not name a type and subtype, or after writer or write_header fixed the
+    // headers.
     [[nodiscard]] KI_EXPORT Result set_content_type(ContentType type);
 
     // write_header fixes the status and the headers of a response without a body; a second call fails and changes
@@ -91,7 +95,8 @@ public:
     [[nodiscard]] KI_EXPORT BodyWriter writer(Status status, ContentType type);
     // text answers 200 with body as plain text. It keeps a string that it is given as a temporary.
     KI_EXPORT asio::awaitable<Result> text(std::string_view body KI_LIFETIMEBOUND);
-    template <std::same_as<std::string> Text>
+    template <typename Text>
+        requires std::same_as<std::remove_const_t<Text>, std::string>
     asio::awaitable<Result> text(Text&& body) {
         return text_owned(std::forward<Text>(body));
     }

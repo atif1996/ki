@@ -1,6 +1,7 @@
 // T1.5
 
 #include <ki/context.hpp>
+#include <ki/detail/context_limits.hpp>
 #include <ki/request.hpp>
 #include <ki/test/recorder.hpp>
 
@@ -103,7 +104,7 @@ TEST_CASE("a request's context keeps its deadline and cancellation when moved", 
     ki::Context context;
     const auto token = context.stop_token();
     const auto deadline = std::chrono::steady_clock::now();
-    (void)context.begin_limit(deadline);
+    (void)ki::detail::ContextLimits::begin(context, deadline);
     ki::Context moved{std::move(context)};
     REQUIRE(moved.deadline() == deadline);
     moved.cancel(ki::CancelCause::client_left);

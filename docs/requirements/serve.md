@@ -52,7 +52,8 @@ response without a body shall get no content type unless its handler set one.
 ### REQ-KISERVE-034 — Starting a body
 
 If the status and headers of a response were already fixed, or the content type does not name a type and subtype,
-starting a body shall change nothing, and writing it shall fail and send nothing.
+starting a body shall change nothing, and writing it shall fail and send nothing. Stating the content type of a response
+without a body shall fail and change nothing in the same cases.
 
 **Verification:** test.
 

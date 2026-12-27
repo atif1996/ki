@@ -18,6 +18,8 @@ namespace ki {
 
 namespace detail {
 
+struct ContextLimits;
+
 // type_fingerprint identifies T by its compiler-generated function signature. Unlike typeid, it compares
 // equal across shared libraries built by the same compiler.
 template <typename T>
@@ -179,9 +181,23 @@ public:
     // cancelling what the handler awaits.
     void cancel(CancelCause cause) { cancel_limit(0, cause); }
 
-    // begin_limit starts a time limit inside those that already apply, and returns its number. Until end_limit, the
-    // deadline, cause and stop tokens are those of the limit. cancel_limit cancels it and any that began after it.
-    // They are for ki::timeout.
+private:
+    friend struct detail::ContextLimits;
+
+    struct Limit {
+        std::optional<std::chrono::steady_clock::time_point> deadline{};
+        std::optional<CancelCause> cause{};
+        // Without a state until a token is asked for, so most requests allocate none.
+        std::stop_source stop{std::nostopstate};
+
+        void cancel(CancelCause why) {
+            if (!cause) {
+                cause = why;
+                stop.request_stop();
+            }
+        }
+    };
+
     std::size_t begin_limit(std::chrono::steady_clock::time_point deadline) {
         Limit inner{.deadline = std::min(deadline, current_.deadline.value_or(deadline)), .cause = current_.cause};
         outer_.push_back(std::exchange(current_, std::move(inner)));
@@ -197,21 +213,6 @@ public:
         }
         current_.cancel(cause);
     }
-
-private:
-    struct Limit {
-        std::optional<std::chrono::steady_clock::time_point> deadline{};
-        std::optional<CancelCause> cause{};
-        // Without a state until a token is asked for, so most requests allocate none.
-        std::stop_source stop{std::nostopstate};
-
-        void cancel(CancelCause why) {
-            if (!cause) {
-                cause = why;
-                stop.request_stop();
-            }
-        }
-    };
 
     std::vector<Entry> entries_;
     mutable Limit current_{};  // the innermost

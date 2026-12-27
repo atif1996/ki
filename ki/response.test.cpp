@@ -280,11 +280,15 @@ TEST_CASE("a call to a writer does not use it once made", "[REQ-KISERVE-037]") {
 TEST_CASE("a string that the handler gives up is kept until it is sent", "[REQ-KISERVE-037]") {
     auto request = ki::test::make_request("GET", "/");
     const bool plain = GENERATE(false, true);
+    const bool constant = GENERATE(false, true);
+    const auto send = [plain](Response& res, auto&& body) {
+        return plain ? res.text(std::forward<decltype(body)>(body))
+                     : res.writer(Status::ok, ki::mime::csv).write(std::forward<decltype(body)>(body));
+    };
     auto out = Recorder::run(
-        [plain](Request&, Response& res) -> asio::awaitable<Result> {
+        [constant, send](Request&, Response& res) -> asio::awaitable<Result> {
             std::string body(100, 'a');
-            auto sending =
-                plain ? res.text(std::move(body)) : res.writer(Status::ok, ki::mime::csv).write(std::move(body));
+            auto sending = constant ? send(res, static_cast<const std::string&&>(body)) : send(res, std::move(body));
             body.assign(100, 'b');
             co_return co_await std::move(sending);
         },
@@ -343,6 +347,13 @@ TEST_CASE("a content type names a type and a subtype", "[REQ-KISERVE-033][REQ-KI
             request);
         REQUIRE(out.body == (out.result ? "body" : ""));
         REQUIRE(out.headers.contains("Content-Type") == out.result.has_value());
+        const auto stated = Recorder::run(
+            [type](Request&, Response& res) -> asio::awaitable<Result> {
+                co_return res.set_content_type(ki::ContentType{type});
+            },
+            request);
+        REQUIRE(stated.result.has_value() == out.result.has_value());
+        REQUIRE(stated.headers.contains("Content-Type") == out.result.has_value());
         return out.result.has_value();
     };
     for (const auto* type : {"", " ", "html", "/html", "text/", "text /html", "text/ht ml", "; charset=utf-8"}) {

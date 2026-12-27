@@ -1,6 +1,7 @@
 #include <ki/timeout.hpp>
 
 #include <ki/detail/cancellable.hpp>
+#include <ki/detail/context_limits.hpp>
 #include <ki/detail/deadline.hpp>
 
 #include <asio/post.hpp>
@@ -27,14 +28,14 @@ Middleware timeout(std::chrono::steady_clock::duration limit) {
     return [limit](Handler next) -> Handler {
         return [limit, next = std::move(next)](Request& req, Response& res) -> asio::awaitable<Result> {
             auto& context = req.context();
-            const auto number = context.begin_limit(detail::deadline_after(limit));
+            const auto number = detail::ContextLimits::begin(context, detail::deadline_after(limit));
 
             const auto state = std::make_shared<State>();
             asio::steady_timer timer{co_await asio::this_coro::executor, *context.deadline()};
             timer.async_wait([state, &context, number](std::error_code error) {
                 if (!error && state->running) {
                     state->expired = true;
-                    context.cancel_limit(number, CancelCause::deadline_passed);
+                    detail::ContextLimits::cancel(context, number, CancelCause::deadline_passed);
                     state->signal.emit(asio::cancellation_type::terminal);
                 }
             });
@@ -59,7 +60,7 @@ Middleware timeout(std::chrono::steady_clock::duration limit) {
             };
             auto ended = co_await detail::run_cancellable(inner, req, res, state->signal);
             state->running = false;
-            context.end_limit();
+            detail::ContextLimits::end(context);
             if (outside.is_connected()) {
                 outside.clear();
             }
