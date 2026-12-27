@@ -69,6 +69,7 @@ int serve(asio::ip::port_type port) {
   threads.
 - **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers and 30 s
   without a byte moving. `ki::ServerOptions` changes them, and `ki::body_limit(bytes)` changes the body's for a route.
+  [Slow clients and the stall limit](docs/slow-clients.md) shows how the last of these treats slow downloads.
 - **One request per connection.** ki closes each connection after its response, so requests that a proxy sends for
   different users can never be mixed up. `keep_alive` in `ki::ServerOptions` keeps connections open, which is faster;
   behind a proxy, make `idle_timeout` longer than the proxy's.
