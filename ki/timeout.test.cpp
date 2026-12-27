@@ -139,6 +139,54 @@ TEST_CASE("a nested timeout only brings the deadline forward", "[REQ-KISERVE-023
     REQUIRE(after == outer);
 }
 
+TEST_CASE("a timeout cancels only what it is around", "[REQ-KISERVE-022][REQ-KISERVE-023]") {
+    const auto limited = ki::timeout(10ms)([](ki::Request& req, ki::Response&) -> Task {
+        const auto token = req.context().stop_token();
+        const auto error = co_await pause(1h);
+        REQUIRE(token.stop_requested());
+        co_return std::unexpected(ki::Error{.cause = error});
+    });
+    const auto out = run([&](ki::Request& req, ki::Response& res) -> Task {
+        auto& context = req.context();
+        const auto token = context.stop_token();
+        const auto first = co_await limited(req, res);
+        REQUIRE(first.error().status == ki::Status::service_unavailable);
+        REQUIRE_FALSE(context.cause());
+        REQUIRE_FALSE(token.stop_requested());
+        context.cancel(ki::CancelCause::client_left);
+        REQUIRE(context.cause() == ki::CancelCause::client_left);
+        REQUIRE(token.stop_requested());
+        co_return co_await res.text("fallback");
+    });
+    REQUIRE(out.result);
+    REQUIRE(out.body == "fallback");
+}
+
+TEST_CASE("a cancelled request cancels the timeouts in it", "[REQ-KISERVE-022][REQ-KISERVE-023]") {
+    const auto out = run([](ki::Request& req, ki::Response& res) -> Task {
+        std::stop_token outside = req.context().stop_token();
+        const ki::Handler inner = ki::timeout(1h)(ki::timeout(1h)([&](ki::Request& request, ki::Response&) -> Task {
+            const auto inside = request.context().stop_token();
+            request.context().cancel(ki::CancelCause::server_stopping);
+            REQUIRE(inside.stop_requested());
+            REQUIRE(outside.stop_requested());
+            REQUIRE(request.context().cause() == ki::CancelCause::server_stopping);
+            co_return ki::Result{};
+        }));
+        (void)co_await inner(req, res);
+        REQUIRE(req.context().cause() == ki::CancelCause::server_stopping);
+        // One that starts afterwards is cancelled from the start.
+        const ki::Handler late = ki::timeout(1h)([](ki::Request& request, ki::Response&) -> Task {
+            REQUIRE(request.context().cause() == ki::CancelCause::server_stopping);
+            REQUIRE(request.context().stop_token().stop_requested());
+            co_return ki::Result{};
+        });
+        co_return co_await late(req, res);
+    });
+    REQUIRE(out.result);
+    REQUIRE_FALSE(out.exception);
+}
+
 TEST_CASE("a cancellation from outside passes through a timeout", "[REQ-KISERVE-023]") {
     std::error_code seen;
     auto request = ki::test::make_request("GET", "/");

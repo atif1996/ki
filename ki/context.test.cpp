@@ -103,7 +103,7 @@ TEST_CASE("a request's context keeps its deadline and cancellation when moved", 
     ki::Context context;
     const auto token = context.stop_token();
     const auto deadline = std::chrono::steady_clock::now();
-    context.set_deadline(deadline);
+    (void)context.begin_limit(deadline);
     ki::Context moved{std::move(context)};
     REQUIRE(moved.deadline() == deadline);
     moved.cancel(ki::CancelCause::client_left);

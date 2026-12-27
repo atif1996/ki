@@ -156,39 +156,66 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
 
     // deadline is when the request's work will be cancelled, if there is such a time.
-    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> deadline() const noexcept { return deadline_; }
-    // set_deadline only records the time; ki::timeout sets it and also cancels the work.
-    void set_deadline(std::optional<std::chrono::steady_clock::time_point> deadline) noexcept { deadline_ = deadline; }
+    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> deadline() const noexcept {
+        return current_.deadline;
+    }
 
     // cause is why the work was cancelled, or empty while it may go on.
-    [[nodiscard]] std::optional<CancelCause> cause() const noexcept { return cause_; }
+    [[nodiscard]] std::optional<CancelCause> cause() const noexcept { return current_.cause; }
 
     // stop_token is asked to stop when the work is cancelled. Copies may be used from any thread.
     [[nodiscard]] std::stop_token stop_token() const {
-        if (!stop_.stop_possible()) {
-            stop_ = std::stop_source{};
-            if (cause_) {
-                stop_.request_stop();
+        auto& stop = current_.stop;
+        if (!stop.stop_possible()) {
+            stop = std::stop_source{};
+            if (current_.cause) {
+                stop.request_stop();
             }
         }
-        return stop_.get_token();
+        return stop.get_token();
     }
 
-    // cancel records cause, unless there is one already, and asks stop tokens to stop. The server and ki::timeout
-    // call it along with cancelling what the handler awaits.
-    void cancel(CancelCause cause) {
-        if (!cause_) {
-            cause_ = cause;
-            stop_.request_stop();
+    // cancel records cause, unless there is one already, and asks stop tokens to stop. The server calls it along with
+    // cancelling what the handler awaits.
+    void cancel(CancelCause cause) { cancel_limit(0, cause); }
+
+    // begin_limit starts a time limit inside those that already apply, and returns its number. Until end_limit, the
+    // deadline, cause and stop tokens are those of the limit. cancel_limit cancels it and any that began after it.
+    // They are for ki::timeout.
+    std::size_t begin_limit(std::chrono::steady_clock::time_point deadline) {
+        Limit inner{.deadline = std::min(deadline, current_.deadline.value_or(deadline)), .cause = current_.cause};
+        outer_.push_back(std::exchange(current_, std::move(inner)));
+        return outer_.size();
+    }
+    void end_limit() {
+        current_ = std::move(outer_.back());
+        outer_.pop_back();
+    }
+    void cancel_limit(std::size_t number, CancelCause cause) {
+        for (auto n = number; n < outer_.size(); ++n) {
+            outer_[n].cancel(cause);
         }
+        current_.cancel(cause);
     }
 
 private:
+    struct Limit {
+        std::optional<std::chrono::steady_clock::time_point> deadline{};
+        std::optional<CancelCause> cause{};
+        // Without a state until a token is asked for, so most requests allocate none.
+        std::stop_source stop{std::nostopstate};
+
+        void cancel(CancelCause why) {
+            if (!cause) {
+                cause = why;
+                stop.request_stop();
+            }
+        }
+    };
+
     std::vector<Entry> entries_;
-    std::optional<std::chrono::steady_clock::time_point> deadline_{};
-    std::optional<CancelCause> cause_{};
-    // Without a state until a token is asked for, so most requests allocate none.
-    mutable std::stop_source stop_{std::nostopstate};
+    mutable Limit current_{};  // the innermost
+    std::vector<Limit> outer_{};
 };
 
 }  // namespace ki
