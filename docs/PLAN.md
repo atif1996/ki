@@ -20,8 +20,8 @@ Goals:
 
 Non-goals for the core library:
 
-- SQL or any database access. A private, non-installed SQL layer exists only for the TechEmpower
-  database tests (see Phase 8).
+- SQL or any database access. Applications link the database client they want. A private, non-installed
+  SQL layer is planned only for the TechEmpower database tests (see Phase 8).
 - HTTP/2, TLS and an HTTP client — planned later, but the core types must not block them.
 
 ## Principles
@@ -45,6 +45,7 @@ internally. The guarantee is that ki never *throws* for expected conditions, not
 | Area | Decision |
 |---|---|
 | I/O | Standalone Asio 1.38.2, C++20 coroutines. The application owns the `io_context` and its threads; each connection has its own strand. See [ADR 0004](adr/0004-serving-connections.md). |
+| Blocking work | The application moves it, long computation included, to an `asio::thread_pool`; ki does not detect or move it. File serving reads on the executor it is given. See [ADR 0004](adr/0004-serving-connections.md). |
 | HTTP/1.1 parsing | llhttp (handles pipelined input). Not Boost.Beast. |
 | Copying | Minimal copying: pass `std::string_view`, move rather than copy, avoid copies that serve no purpose. There is no zero-copy goal: where avoiding a copy would make an API harder to use or open the door to dangling views, ki copies. Performance work is driven by the Phase 7 benchmarks, not done speculatively. |
 | JSON / BSON | Glaze, optional (`ki::json`), behind a Conan option and vcpkg feature. Exception-free; also covers BSON, CBOR, MessagePack. Pin the same version in both package managers (Conan Center has 8.4.0, vcpkg has 9.0.0 — use a vcpkg `overrides` entry). |

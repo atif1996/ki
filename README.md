@@ -10,6 +10,7 @@ define when each phase is done, and [docs/go-comparison.md](docs/go-comparison.m
 **ki supports only HTTP/1.1, without TLS, and expects a load balancer in front of it to handle TLS,** such as an AWS
 Application Load Balancer, nginx, Caddy or Envoy. The load balancer can also offer HTTP/2 to clients, and limits how
 many connections and requests a client may make. Do not expose ki to the internet directly.
+[ADR 0003](docs/adr/0003-tls-at-proxy.md) gives the reasons.
 
 ## Serving
 
@@ -53,9 +54,16 @@ int serve(asio::ip::port_type port) {
 }
 ```
 
-- **Threads are yours.** `Server` runs on the `io_context` you give it. A handler that blocks holds up other
-  requests, so blocking work goes to an `asio::thread_pool`, as `/report` does. The strand is needed: without it,
-  Asio can cancel the work from another of the pool's threads while it runs. The pool's queue has no limit.
+- **Threads are yours.** `Server` runs on the `io_context` you give it. To use more cores, run it on more threads; to
+  go beyond one machine, add instances behind the load balancer.
+- **Blocking work is yours to move.** A handler that blocks, or computes for long, holds up other requests; unlike Go,
+  ki has no scheduler that works around it. Such work goes to an `asio::thread_pool`, as `/report` does. The strand is
+  needed: without it, Asio can cancel the work from another of the pool's threads while it runs. Do not use
+  `co_await asio::post(pool, asio::use_awaitable)` instead: the handler then continues on the server's thread, not the
+  pool's. The pool's queue has no limit. See [ADR 0004](docs/adr/0004-serving-connections.md).
+- **Databases are yours to choose.** ki has no database client, by [design](docs/PLAN.md#goals-and-non-goals). Link
+  the one you want. Calls that block, such as libpq's `PQexec`, go to the pool; a client built on Asio can be awaited
+  directly.
 - **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers and 30 s
   without a byte moving. `ki::ServerOptions` changes them, and `ki::body_limit(bytes)` changes the body's for a route.
 - **One request per connection.** ki closes each connection after its response, so requests that a proxy sends for
