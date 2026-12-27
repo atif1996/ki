@@ -146,14 +146,14 @@ blocked on a missing remote).
 ### Phase 1 — core types and the test recorder
 
 Deliverables: `ki::Error`, `ki::Result`, `ki::Request` (method, target, headers, query, per-request
-context map, streaming body), `ki::Response` (status, headers, streaming writes, flush, state
-machine), `ki::Handler`, `ki::Middleware`, `ki::test::Recorder` (the `httptest.ResponseRecorder`
-analogue), `ki::log` (Logger, Sink, null/text/json sinks, AsyncSink). The observer interface moved to
-Phase 5 (T5.18), where the server fires its connection events.
+context map, streaming body), `ki::Response` (status, headers, state machine), `ki::BodyWriter`
+(streaming writes, flush), `ki::Handler`, `ki::Middleware`, `ki::test::Recorder` (the
+`httptest.ResponseRecorder` analogue), `ki::log` (Logger, Sink, null/text/json sinks, AsyncSink).
+The observer interface moved to Phase 5 (T5.18), where the server fires its connection events.
 
 | ID | Test | Passes when |
 |---|---|---|
-| T1.1 | Implicit 200 | First body write with no explicit status sends 200 |
+| T1.1 | Implicit 200 | A handler that sends nothing answers 200 |
 | T1.2 | Headers lock | Changing a header after the headers are sent returns an error; headers unchanged |
 | T1.3 | Duplicate status | A second `write_header` is a no-op and is reported, not thrown |
 | T1.4 | Header validation | A name with a non-token character, or a value containing CR, LF or NUL, is rejected with an error |
