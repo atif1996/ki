@@ -91,8 +91,9 @@ An error returned by a handler shall be answered with its status and message, an
 application. A handler that throws shall end at most its own connection; if nothing was sent, the answer shall be 500
 without the exception's text. A failure after part of the response was sent shall never leave the client with what looks
 like a complete response, and shall be given to the application unless the client caused it. An error that replaces a
-response marked `no-store` or `private` shall be marked `no-store`. An application callback that fails while it is told
-of a failure shall not affect serving.
+response shall not carry headers that describe that response's content or how long it may be stored. An error that
+replaces a response marked `no-store` or `private` shall be marked `no-store`. An application callback that fails while
+it is told of a failure shall not affect serving.
 
 **Verification:** test.
 

@@ -49,8 +49,9 @@ std::string_view reason_or_unnamed(Status status) {
     return reason.empty() ? "Unnamed" : reason;
 }
 
-// has_token is whether a comma-separated header names token.
-bool has_token(const Headers& headers, std::string_view name, std::string_view token) {
+// has_token is whether a comma-separated header names token. With arguments, it may have one, as in
+// private="Set-Cookie".
+bool has_token(const Headers& headers, std::string_view name, std::string_view token, bool arguments = false) {
     for (auto rest : headers.get_all(name)) {
         while (!rest.empty()) {
             const auto comma = std::min(rest.find(','), rest.size());
@@ -58,6 +59,9 @@ bool has_token(const Headers& headers, std::string_view name, std::string_view t
             rest = sub(rest, comma + 1);
             const auto first = std::min(item.find_first_not_of(" \t"), item.size());
             item = sub(item, first, item.find_last_not_of(" \t") + 1 - first);
+            if (arguments) {
+                item = sub(item, 0, item.find('='));
+            }
             if (equals_ignore_case(item, token)) {
                 return true;
             }
@@ -402,9 +406,11 @@ asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, co
     // Headers from middleware still apply, but not those that described the response being replaced.
     auto headers = prepared;
     const bool secret =
-        has_token(prepared, "Cache-Control", "no-store") || has_token(prepared, "Cache-Control", "private");
-    for (const auto* name : {"Content-Length", "Content-Encoding", "Content-Range", "Accept-Ranges", "ETag",
-                             "Last-Modified", "Cache-Control"}) {
+        has_token(prepared, "Cache-Control", "no-store", true) || has_token(prepared, "Cache-Control", "private", true);
+    for (const auto* name :
+         {"Content-Length", "Content-Encoding", "Content-Range", "Content-Disposition", "Content-Location",
+          "Content-Language", "Content-Digest", "Repr-Digest", "Digest", "Accept-Ranges", "ETag", "Last-Modified",
+          "Cache-Control", "CDN-Cache-Control", "Expires"}) {
         headers.remove(name);
     }
     if (secret) {

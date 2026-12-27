@@ -307,6 +307,39 @@ TEST_CASE("a response cut short is reported even without a cause", "[REQ-KISERVE
     REQUIRE(server.errors()[0].message == "row 512 is corrupt");
 }
 
+TEST_CASE("an error does not carry what described the response it replaces", "[REQ-KISERVE-006]") {
+    const std::vector<std::string> described{"Accept-Ranges",
+                                             "Cache-Control",
+                                             "CDN-Cache-Control",
+                                             "Content-Digest",
+                                             "Content-Encoding",
+                                             "Content-Language",
+                                             "Content-Disposition",
+                                             "Content-Location",
+                                             "Content-Range",
+                                             "Digest",
+                                             "ETag",
+                                             "Expires",
+                                             "Last-Modified",
+                                             "Repr-Digest"};
+    TestServer server{[&](Request&, Response& res) -> Task {
+        ki::Headers headers;
+        for (const auto& name : described) {
+            (void)headers.set(name, "x");
+        }
+        (void)headers.set("Set-Cookie", "a=b");
+        (void)res.set_headers(std::move(headers));
+        co_return std::unexpected(ki::Error{.status = ki::Status::not_found});
+    }};
+    const auto reply = Client{server.endpoint}.request(get("/"));
+    REQUIRE(reply.status == 404);
+    REQUIRE(reply.header("Set-Cookie") == "a=b");
+    for (const auto& name : described) {
+        CAPTURE(name);
+        REQUIRE_FALSE(reply.headers.contains(name));
+    }
+}
+
 TEST_CASE("an error may not be stored where the response might not", "[REQ-KISERVE-006]") {
     TestServer server{[](Request& req, Response& res) -> Task {
         (void)res.set_headers({{"Cache-Control", std::string{req.query().get("cache").value_or("")}}});
@@ -315,6 +348,8 @@ TEST_CASE("an error may not be stored where the response might not", "[REQ-KISER
     Client client{server.endpoint};
     REQUIRE(client.request(get("/?cache=no-store")).header("Cache-Control") == "no-store");
     REQUIRE(client.request(get("/?cache=private,+max-age=60")).header("Cache-Control") == "no-store");
+    REQUIRE(client.request(get("/?cache=max-age=60,+Private=%22Set-Cookie,+X-User%22")).header("Cache-Control") ==
+            "no-store");
     REQUIRE_FALSE(client.request(get("/?cache=max-age=60")).headers.contains("Cache-Control"));
 }
 
