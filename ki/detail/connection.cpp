@@ -96,7 +96,7 @@ public:
                     }
                 }
                 c_.set_deadline(c_.read_deadline_, c_.server_->options.stall_timeout);
-                auto more = co_await c_.more_input();
+                auto more = co_await c_.more_body();
                 c_.read_deadline_.reset();
                 if (!more) {
                     co_return std::unexpected(std::move(more.error()));
@@ -470,15 +470,20 @@ void Connection::start_read() {
     });
 }
 
-asio::awaitable<Result> Connection::more_input() {
+asio::awaitable<Result> Connection::more_input() { return wait_for_input(false); }
+
+asio::awaitable<Result> Connection::more_body() { return wait_for_input(true); }
+
+asio::awaitable<Result> Connection::wait_for_input(bool for_body) {
+    const auto parsed_meanwhile = [&] { return for_body && (request_complete_ || !body_.empty()); };
     start_read();
-    while (reading_) {
+    while (reading_ && !parsed_meanwhile()) {
         (void)co_await read_done_.async_wait(checked);
         if (reading_ && co_await is_cancelled()) {
             co_return std::unexpected(cancelled());
         }
     }
-    if (read_error_) {
+    if (read_error_ && !parsed_meanwhile()) {
         const bool was_cancelled = context_ && context_->get().cause();
         co_return std::unexpected(Error{.status = timed_out_ ? Status::request_timeout : Status::bad_request,
                                         .message = "the client stopped sending",

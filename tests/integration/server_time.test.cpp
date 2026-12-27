@@ -224,6 +224,46 @@ TEST_CASE("a client that stops sending is noticed while the response is sent", "
     REQUIRE(cause == CancelCause::client_stalled);
 }
 
+TEST_CASE("a body that ends as the response starts reaches its reader", "[REQ-KISERVE-002][REQ-KISERVE-003]") {
+    std::atomic<bool> busy = false;
+    ki::Router router;
+    router.get("/next", hello);
+    router.post("/", [&](Request& req, Response& res) -> Task {
+        using namespace asio::experimental::awaitable_operators;
+        auto out = res.writer(ki::Status::ok, ki::mime::binary);
+        const auto receive = [&]() -> asio::awaitable<std::string> {
+            co_await asio::this_coro::throw_if_cancelled(false);
+            co_return (co_await req.read_all(100)).value_or("cut short");
+        };
+        const auto respond = [&]() -> Task {
+            co_await pause(60ms);
+            co_return co_await out.flush();
+        };
+        // Holds the connection's strand, so that the rest of the body and then the flush wait for it in that order.
+        const auto hold = [&]() -> Task {
+            co_await pause(10ms);
+            busy = true;
+            std::this_thread::sleep_for(150ms);
+            co_return Result{};
+        };
+        const auto [body, responded, held] = co_await (receive() && respond() && hold());
+        co_return co_await out.write(body);
+    });
+    for (const bool pipelined : {false, true}) {
+        CAPTURE(pipelined);
+        busy = false;
+        TestServer server{router, {.stall_timeout = 1s}};
+        Client client{server.endpoint};
+        client.send("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nabc");
+        REQUIRE(eventually([&] { return busy.load(); }));
+        client.send("defghij" + (pipelined ? get("/next") : ""));
+        const auto reply = client.read();
+        REQUIRE(reply.ended);
+        REQUIRE(reply.body == "abcdefghij");
+        REQUIRE((pipelined ? client.read() : client.request(get("/next"))).body == "hello");
+    }
+}
+
 TEST_CASE("the longest possible limits never pass", "[REQ-KISERVE-017][REQ-KISERVE-019]") {
     constexpr auto longest = Clock::duration::max();
     std::atomic<bool> started = false;

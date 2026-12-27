@@ -90,6 +90,10 @@ private:
     void start_read();
     // more_input waits until there is input to parse, reporting the end of the connection as an error.
     asio::awaitable<Result> more_input();
+    // more_body is more_input for a reader of the body. It also ends when a response that starts meanwhile has parsed
+    // what arrived, after which the read outstanding may be one for the next request.
+    asio::awaitable<Result> more_body();
+    asio::awaitable<Result> wait_for_input(bool for_body);
     // parse_body parses what has arrived of the current request's body.
     Result parse_body();
     // time_left is what the current handler's time limit leaves, if it has one, and out_of_time whether that is
