@@ -19,7 +19,7 @@ slow reader. It has not been tested.
 
 ## Slow readers
 
-The client reads up to 64 KB, pauses, and repeats, over loopback. The response is two writes of 8 MB and the stall limit
+The client reads up to 64 KB, pauses, and repeats, over loopback at first. The response is two writes of 8 MB and the stall limit
 is 1 s. Each cell is the downloads that ki ended as stalled.
 
 ki on Linux (Ubuntu 26.04 in a container on macOS, kernel 6.18, GCC 15):
@@ -47,6 +47,36 @@ ki on macOS 26.4 (Apple silicon):
   ([Cloudflare](https://blog.cloudflare.com/the-curious-case-of-slow-downloads/)). Others measured similar steps on macOS:
   [chargewire](https://github.com/gizmodata/chargewire/pull/35),
   [cerebryte](https://github.com/diamondgate/cerebryte/pull/192).
+
+### Over normal packets, and with the default limit
+
+Loopback carries packets of up to 64 KB, and Linux sizes a send buffer by them, so it could differ from a network. Here
+the client is in another container, over packets of at most 1280 bytes, or on the same machine as ki. A client that is
+"fast first" reads 32 MB as fast as it can before it slows. Each cell is the downloads out of 3 that ki ended as stalled.
+
+The default limit of 30 s, for 150 s, with a client that reads 16 KB at a time:
+
+| Client | Linux, loopback | Linux to Linux | macOS, loopback | macOS to Linux |
+|---|---|---|---|---|
+| 50 KB/s | 0 | 0 | 0 | 0 |
+| 50 KB/s, fast first | 1 | 3 | 0 | 0 |
+| 12 KB/s | 3 | 3 | 3 | 0 |
+| 12 KB/s, fast first | 3 | 3 | 0 | 3 |
+
+A limit of 1 s, for 25 s, with a client that reads up to 64 KB at a time:
+
+| Client | Linux, loopback | Linux to Linux | macOS, loopback | macOS to Linux |
+|---|---|---|---|---|
+| 45 ms pause | 3 | 2 | 0 | 0 |
+| 45 ms pause, fast first | 3 | 3 | 0 | 0 |
+| 90 ms pause | 3 | 3 | 1 | 0 |
+| 90 ms pause, fast first | 3 | 3 | 3 | 1 |
+| 200 ms pause | 3 | 3 | 3 | 0 |
+| 200 ms pause, fast first | 3 | 3 | 3 | 3 |
+
+- No client waited more than 1.35 s for data at the default limit, or 0.22 s at 1 s.
+- Between Linux machines ki ended as many downloads as over loopback, or more, in every row but one.
+- From macOS, normal packets ended fewer, except for a client that was fast first and then read 12 KB/s.
 
 ## Slow networks
 
@@ -95,8 +125,8 @@ macOS again, for 180 s. A silence is `start+length`, in seconds:
 
 - Why data stops arriving for so long from macOS. The simulated link drops packets inside the Mac that sends them, which a
   real network does not do.
-- How slow a reader must be for the default limit of 30 s to end its download. The longest limit tested with
-  a slow reader was 4 s, on macOS, and none was ended.
+- The slowest reader that the default limit of 30 s never ends. On Linux it is above 50 KB/s for one that was fast first.
+- Whether a cloud load balancer reads from ki as slowly as its client does, or takes in the response ahead of it.
 - What `TCP_NOTSENT_LOWAT` costs a fast download.
 - How ki behaves over a real network, and behind a load balancer.
 - Why the test "a slow client may take longer than the stall limit for one write" ends with "nothing arrived in time" on
