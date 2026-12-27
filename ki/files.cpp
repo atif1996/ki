@@ -206,12 +206,12 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
         file->stream.seekg(static_cast<std::streamoff>(range.first));
     }
     const auto status = partial ? Status::partial_content : Status::ok;
-    if (req.method() == "HEAD" || left == 0) {
-        header("Content-Type", type.view());
-        co_return start(status);
-    }
     if (set) {
         set = res.set_headers(std::move(headers));
+    }
+    if (set && (req.method() == "HEAD" || left == 0)) {
+        set = res.set_content_type(type);
+        co_return set ? res.write_header(status) : set;
     }
     if (!set) {
         co_return set;

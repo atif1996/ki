@@ -315,6 +315,17 @@ TEST_CASE("If-Range sends the whole file when it has changed", "[REQ-KISERVE-027
     REQUIRE(whole.body == "0123456789");
 }
 
+TEST_CASE("an option that is not a content type fails for every request", "[REQ-KISERVE-024][REQ-KISERVE-034]") {
+    Site site;
+    site.folder.write("site/empty.unknown", "");
+    site.router.subtree("/bad/",
+                        ki::serve_files(site.folder.path / "site", site.pool.get_executor(), {.content_type = "pdf"}));
+    REQUIRE_FALSE(site.get("/bad/data.unknown").result);
+    REQUIRE_FALSE(site.get("/bad/data.unknown", {}, "HEAD").result);
+    REQUIRE_FALSE(site.get("/bad/empty.unknown").result);
+    REQUIRE(site.get("/bad/notes.TXT", {}, "HEAD").result);
+}
+
 TEST_CASE("send_file sends the file it is given", "[REQ-KISERVE-024]") {
     Site site;
     const auto send = [&](const fs::path& path, ki::FileOptions options) {
