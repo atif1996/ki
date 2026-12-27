@@ -333,6 +333,29 @@ TEST_CASE("a writer that cannot start the response fails and changes nothing", "
     REQUIRE(out.body.empty());
 }
 
+TEST_CASE("a content type names a type and a subtype", "[REQ-KISERVE-033][REQ-KISERVE-034]") {
+    auto request = ki::test::make_request("GET", "/");
+    const auto starts = [&](std::string_view type) {
+        const auto out = Recorder::run(
+            [type](Request&, Response& res) -> asio::awaitable<Result> {
+                co_return co_await res.writer(Status::ok, ki::ContentType{type}).write("body");
+            },
+            request);
+        REQUIRE(out.body == (out.result ? "body" : ""));
+        REQUIRE(out.headers.contains("Content-Type") == out.result.has_value());
+        return out.result.has_value();
+    };
+    for (const auto* type : {"", " ", "html", "/html", "text/", "text /html", "text/ht ml", "; charset=utf-8"}) {
+        CAPTURE(type);
+        REQUIRE_FALSE(starts(type));
+    }
+    for (const auto* type : {"text/html", "text/html;charset=utf-8", "text/html ; charset=utf-8",
+                             "application/dicom+json", "multipart/related; type=\"application/dicom\"; boundary=a"}) {
+        CAPTURE(type);
+        REQUIRE(starts(type));
+    }
+}
+
 TEST_CASE("read_all rejects a body over its limit") {
     auto request = ki::test::make_request("POST", "/", {}, std::string(100, 'x'));
     auto out = Recorder::run(

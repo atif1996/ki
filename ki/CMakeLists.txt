@@ -9,6 +9,7 @@ ki_add_library(ki
     detail/connection.cpp
     detail/http1_parser.cpp
     detail/http_date.cpp
+    detail/media_type.cpp
     detail/tree.cpp
     files.cpp
     headers.cpp

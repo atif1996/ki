@@ -86,8 +86,8 @@ public:
     // nothing. They are sent when the response finishes.
     [[nodiscard]] KI_EXPORT Result write_header(Status status);
     // writer starts a response with a body. It fixes the status and the headers, with type as the Content-Type, and
-    // sends nothing yet. If the headers were already fixed, or type is not a valid header value, nothing changes and
-    // the writer's calls fail.
+    // sends nothing yet. If the headers were already fixed, or type does not name a type and subtype, nothing changes
+    // and the writer's calls fail.
     [[nodiscard]] KI_EXPORT BodyWriter writer(Status status, ContentType type);
     // text answers 200 with body as plain text. It keeps a string that it is given as a temporary.
     KI_EXPORT asio::awaitable<Result> text(std::string_view body KI_LIFETIMEBOUND);

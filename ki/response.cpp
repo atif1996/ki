@@ -1,5 +1,7 @@
 #include <ki/response.hpp>
 
+#include <ki/detail/media_type.hpp>
+
 #include <string>
 #include <utility>
 
@@ -30,6 +32,9 @@ Result Response::set_headers(Headers headers) {
 Result Response::set_content_type(ContentType type) {
     if (auto pending = require_pending(); !pending) {
         return pending;
+    }
+    if (!detail::media_type(type.view())) {
+        return std::unexpected(Error{.message = "invalid content type"});
     }
     return headers_.set("Content-Type", type.view());
 }
