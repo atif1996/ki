@@ -63,7 +63,8 @@ int serve(asio::ip::port_type port) {
   pool's. The pool's queue has no limit. See [ADR 0004](docs/adr/0004-serving-connections.md).
 - **Databases are yours to choose.** ki has no database client, by [design](docs/PLAN.md#goals-and-non-goals). Link
   the one you want. Calls that block, such as libpq's `PQexec`, go to the pool; a client built on Asio can be awaited
-  directly.
+  from the handler. Handlers run at the same time on different threads, so do not let two use one database connection
+  at once: give each its own, for example from a connection pool that is safe to use from several threads.
 - **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers and 30 s
   without a byte moving. `ki::ServerOptions` changes them, and `ki::body_limit(bytes)` changes the body's for a route.
 - **One request per connection.** ki closes each connection after its response, so requests that a proxy sends for
