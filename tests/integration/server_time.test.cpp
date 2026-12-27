@@ -184,6 +184,8 @@ TEST_CASE("a slow client may take longer than the stall limit for one write", "[
                       },
                       {.stall_timeout = 1s}};
     Client client{server.endpoint};
+    // macOS lets the server send more in bursts that grow with this buffer; on a slow machine one can take over 1 s.
+    client.socket().set_option(asio::socket_base::receive_buffer_size{64 << 10});
     client.send(get("/"));
     // At most 64 KB each time, so about 2 s for each write.
     while (client.unread().size() < 2 * size_of_write && client.receive()) {
