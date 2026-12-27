@@ -61,7 +61,7 @@ constexpr std::array types{
 std::optional<ContentType> type_of(const fs::path& path) {
     // Compared as the system stores it: on Windows, path::string throws for what the code page lacks.
     const auto extension = path.extension();
-    const auto same = [](fs::path::value_type a, char b) { return (a >= 'A' && a <= 'Z' ? a - 'A' + 'a' : a) == b; };
+    const auto same = [](fs::path::value_type a, char b) { return detail::ascii_lower(a) == b; };
     const auto found = std::ranges::find_if(
         types, [&](std::string_view known) { return std::ranges::equal(extension.native(), known, same); },
         &Type::first);

@@ -37,8 +37,7 @@ std::expected<std::string, Error> media_type(std::string_view value) {
         return bad;
     }
     std::string essence{sub(value, 0, type + 1 + subtype)};
-    std::ranges::transform(essence, essence.begin(),
-                           [](char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; });
+    std::ranges::transform(essence, essence.begin(), ascii_lower<char>);
 
     auto rest = sub(value, type + 1 + subtype);
     for (;;) {

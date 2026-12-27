@@ -49,11 +49,6 @@ std::string_view reason_or_unnamed(Status status) {
     return reason.empty() ? "Unnamed" : reason;
 }
 
-bool equals_ignore_case(std::string_view a, std::string_view b) noexcept {
-    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-    return std::ranges::equal(a, b, {}, lower, lower);
-}
-
 // has_token is whether a comma-separated header names token.
 bool has_token(const Headers& headers, std::string_view name, std::string_view token) {
     for (auto rest : headers.get_all(name)) {

@@ -1,24 +1,19 @@
 #include <ki/headers.hpp>
 
+#include <ki/detail/strings.hpp>
+
 #include <algorithm>
 
 namespace ki {
 namespace {
+
+using detail::equals_ignore_case;
 
 bool is_token_char(unsigned char c) noexcept {
     if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
         return true;
     }
     return std::string_view{"!#$%&'*+-.^_`|~"}.find(static_cast<char>(c)) != std::string_view::npos;
-}
-
-unsigned char ascii_lower(char c) noexcept {
-    const auto u = static_cast<unsigned char>(c);
-    return (u >= 'A' && u <= 'Z') ? static_cast<unsigned char>(u - 'A' + 'a') : u;
-}
-
-bool equals_ignore_case(std::string_view a, std::string_view b) noexcept {
-    return std::ranges::equal(a, b, [](char x, char y) { return ascii_lower(x) == ascii_lower(y); });
 }
 
 Result validate(std::string_view name, std::string_view value) {

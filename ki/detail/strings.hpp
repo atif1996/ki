@@ -18,4 +18,14 @@ namespace ki::detail {
     return text;
 }
 
+// ascii_lower also takes the wide characters of a Windows path.
+template <typename Char>
+[[nodiscard]] constexpr Char ascii_lower(Char c) noexcept {
+    return c >= 'A' && c <= 'Z' ? static_cast<Char>(c - 'A' + 'a') : c;
+}
+
+[[nodiscard]] constexpr bool equals_ignore_case(std::string_view a, std::string_view b) noexcept {
+    return std::ranges::equal(a, b, [](char x, char y) { return ascii_lower(x) == ascii_lower(y); });
+}
+
 }  // namespace ki::detail

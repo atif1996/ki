@@ -1,5 +1,6 @@
 #include <ki/detail/http1_parser.hpp>
 
+#include <ki/detail/strings.hpp>
 #include <ki/url.hpp>
 
 #include <algorithm>
@@ -8,10 +9,7 @@
 namespace ki::detail {
 namespace {
 
-bool is_chunked(std::string_view coding) noexcept {
-    return std::ranges::equal(coding, std::string_view{"chunked"},
-                              [](char a, char b) { return (a >= 'A' && a <= 'Z' ? a - 'A' + 'a' : a) == b; });
-}
+bool is_chunked(std::string_view coding) noexcept { return equals_ignore_case(coding, "chunked"); }
 
 // valid_host checks a Host value with the rules for a target's authority. An empty value is valid: it is what a
 // client sends when its target has no authority.
