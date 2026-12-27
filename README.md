@@ -5,7 +5,7 @@ and llhttp.
 
 ki has a chi-compatible router, an HTTP/1.1 server with time and size limits, file serving, and structured
 logging. Of the middleware, only time and body limits exist yet. See [docs/PLAN.md](docs/PLAN.md) for the design, the phases and the tests that
-define when each phase is done.
+define when each phase is done, and [docs/go-comparison.md](docs/go-comparison.md) for where ki differs from Go and chi.
 
 **ki supports only HTTP/1.1, without TLS, and expects a load balancer in front of it to handle TLS,** such as an AWS
 Application Load Balancer, nginx, Caddy or Envoy. The load balancer can also offer HTTP/2 to clients, and limits how

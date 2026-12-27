@@ -100,9 +100,10 @@ private:
     asio::awaitable<bool> must_stop();
     asio::awaitable<Result> write_all(std::span<asio::const_buffer> parts);
 
-    // set_deadline closes the connection unless it is moved or cleared within limit.
-    void set_deadline(std::chrono::steady_clock::duration limit);
-    void clear_deadline() noexcept { deadline_.reset(); }
+    using Deadline = std::optional<std::chrono::steady_clock::time_point>;
+    // set_deadline closes the connection unless deadline is moved or reset within limit.
+    void set_deadline(Deadline& deadline, std::chrono::steady_clock::duration limit);
+    [[nodiscard]] Deadline next_deadline() const;
     void wait_until(std::chrono::steady_clock::time_point time);
     void cancel_request(CancelCause cause);
 
@@ -123,7 +124,9 @@ private:
     bool expects_continue_ = false;
 
     asio::steady_timer watchdog_;
-    std::optional<std::chrono::steady_clock::time_point> deadline_{};
+    // Apart, because a handler may read the request while it writes the response.
+    Deadline read_deadline_{};
+    Deadline write_deadline_{};
     bool watching_ = false;
     bool timed_out_ = false;
 

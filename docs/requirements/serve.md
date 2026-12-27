@@ -186,7 +186,8 @@ such a limit. Connection time limits shall not apply to the time a handler works
 
 **Verification:** test.
 **Notes:** A client can therefore hold a connection by sending very slowly. An application exposed to that sets a time
-limit for each request, or relies on the proxy in front of it.
+limit for each request, or relies on the proxy in front of it. On Windows progress shows only for each 64 KB sent, so
+a client must receive that much within the limit.
 
 ### REQ-KISERVE-018 — Defaults
 

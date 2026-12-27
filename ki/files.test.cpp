@@ -9,6 +9,7 @@
 #include <asio/thread_pool.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <string>
 
 namespace {
@@ -116,6 +117,34 @@ TEST_CASE("nothing outside the folder is sent", "[REQ-KISERVE-025]") {
     }
 }
 
+TEST_CASE("a name that is not UTF-8 is not found", "[REQ-KISERVE-025]") {
+    Site site;
+    for (const auto* target : {"/files/%FF", "/files/%C3", "/files/docs/%80.html", "/files/%ED%A0%80"}) {
+        CAPTURE(target);
+        const auto out = site.get(target);
+        REQUIRE_FALSE(out.exception);
+        REQUIRE_FALSE(out.result);
+        REQUIRE(out.result.error().status == Status::not_found);
+    }
+}
+
+TEST_CASE("a file with any name and extension is sent", "[REQ-KISERVE-024][REQ-KISERVE-025]") {
+    Site site;
+    const fs::path name{u8"r\u00e9sum\u00e9.\u65e5\u672c"};
+    site.folder.write("site" / name, "text");
+    const auto served = site.get("/files/r%C3%A9sum%C3%A9.%E6%97%A5%E6%9C%AC");
+    REQUIRE(served.body == "text");
+    REQUIRE(value(served, "Content-Type") == "application/octet-stream");
+
+    auto request = ki::test::make_request("GET", "/");
+    const auto sent = ki::test::Recorder::run(
+        [&](ki::Request& req, ki::Response& res) {
+            return ki::send_file(req, res, site.folder.path / "site" / name, site.pool.get_executor());
+        },
+        request);
+    REQUIRE(sent.body == "text");
+}
+
 TEST_CASE("links are followed only inside the folder", "[REQ-KISERVE-025]") {
     Site site;
     const auto root = site.folder.path / "site";
@@ -205,6 +234,18 @@ TEST_CASE("a client with the current version is not sent it again", "[REQ-KISERV
     const auto changed = site.get("/files/notes.TXT", headers("If-None-Match", etag));
     REQUIRE(changed.status == Status::ok);
     REQUIRE(value(changed, "ETag") != etag);
+}
+
+TEST_CASE("Last-Modified is the file's time", "[REQ-KISERVE-026]") {
+    Site site;
+    const std::chrono::sys_seconds time{std::chrono::seconds{784111777}};
+#if defined(_MSC_VER)
+    const auto file_time = std::chrono::clock_cast<fs::file_time_type::clock>(time);
+#else
+    const auto file_time = fs::file_time_type::clock::from_sys(time);
+#endif
+    fs::last_write_time(site.folder.path / "site/notes.TXT", file_time);
+    REQUIRE(value(site.get("/files/notes.TXT"), "Last-Modified") == "Sun, 06 Nov 1994 08:49:37 GMT");
 }
 
 TEST_CASE("a range of a file is sent", "[REQ-KISERVE-027]") {

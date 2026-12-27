@@ -1,6 +1,7 @@
 #include <ki/detail/connection.hpp>
 
 #include <ki/detail/cancellable.hpp>
+#include <ki/detail/deadline.hpp>
 #include <ki/detail/http_date.hpp>
 #include <ki/detail/strings.hpp>
 
@@ -26,6 +27,13 @@ constexpr std::size_t whole_response = std::size_t{4} << 10U;
 // How long a closing connection goes on taking in what the client still sends. Closing at once would reset it, and
 // the client could lose the response telling it why.
 constexpr std::chrono::milliseconds linger_time{500};
+// The most to send at once. Windows reports a send only when it has taken all of it, so a slow client would seem to
+// stall during a larger one.
+#if defined(_WIN32)
+constexpr std::size_t most_sent = std::size_t{64} << 10U;
+#else
+constexpr std::size_t most_sent = std::size_t{1} << 30U;
+#endif
 
 Error cancelled() {
     return {.status = Status::service_unavailable, .message = "cancelled", .cause = asio::error::operation_aborted};
@@ -87,9 +95,9 @@ public:
                         co_return std::unexpected(std::move(sent.error()));
                     }
                 }
-                c_.set_deadline(c_.server_->options.stall_timeout);
+                c_.set_deadline(c_.read_deadline_, c_.server_->options.stall_timeout);
                 auto more = co_await c_.more_input();
-                c_.clear_deadline();
+                c_.read_deadline_.reset();
                 if (!more) {
                     co_return std::unexpected(std::move(more.error()));
                 }
@@ -287,7 +295,7 @@ asio::awaitable<void> Connection::run(std::shared_ptr<Connection> self) {
         next = co_await self->read_head() ? co_await self->serve_request() : Next::close;
     }
     co_await self->close();
-    self->clear_deadline();
+    self->read_deadline_.reset();
     self->watchdog_.cancel();
 }
 
@@ -302,22 +310,23 @@ asio::awaitable<bool> Connection::read_head() {
         if (server_->stopping) {
             co_return false;
         }
-        set_deadline(first ? server_->options.header_timeout : server_->options.idle_timeout);
+        set_deadline(read_deadline_, first ? server_->options.header_timeout : server_->options.idle_timeout);
         if (!co_await more_input()) {
             co_return false;
         }
     }
     if (!first) {
-        set_deadline(server_->options.header_timeout);
+        set_deadline(read_deadline_, server_->options.header_timeout);
     }
     while (true) {
         const auto [event, used] = parser_.parse(input_, body_);
         input_ = sub(input_, used);
         if (event == Http1Parser::Event::head) {
-            clear_deadline();
+            read_deadline_.reset();
             co_return true;
         }
         if (event != Http1Parser::Event::need_input) {
+            read_deadline_.reset();
             co_await refuse(parser_.error_status());
             co_return false;
         }
@@ -419,7 +428,7 @@ asio::awaitable<void> Connection::close() {
         (void)socket_.shutdown(tcp::socket::shutdown_send, ignored);
         // Closing with input unread resets the connection, and the client can lose the response.
         if ((!request_complete_ || !input_.empty()) && !idle_) {
-            set_deadline(linger_time);
+            set_deadline(read_deadline_, linger_time);
             do {
                 input_ = {};
             } while (co_await more_input());
@@ -502,11 +511,18 @@ asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> part
             co_return std::unexpected(cancelled());
         }
         const auto stall = server_->options.stall_timeout;
-        set_deadline(std::min(stall, time_left().value_or(stall)));
+        set_deadline(write_deadline_, std::min(stall, time_left().value_or(stall)));
+        asio::const_buffer start;
+        std::span<const asio::const_buffer> next = parts;
+        if (asio::buffer_size(parts) > most_sent) {
+            const auto first = std::ranges::find_if(parts, [](const auto& part) { return part.size() > 0; });
+            start = asio::buffer(*first, most_sent);
+            next = {&start, 1};
+        }
         // Not cancelled with the handler, as a client that closed only its sending side cancels that too.
         auto [error, n] =
-            co_await socket_.async_write_some(parts, asio::bind_cancellation_slot(asio::cancellation_slot{}, checked));
-        clear_deadline();
+            co_await socket_.async_write_some(next, asio::bind_cancellation_slot(asio::cancellation_slot{}, checked));
+        write_deadline_.reset();
         if (error && context_ && context_->get().cause()) {
             // On Windows, closing the socket ends the send as if the client had reset the connection.
             co_return std::unexpected(cancelled());
@@ -523,12 +539,19 @@ asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> part
     co_return Result{};
 }
 
-void Connection::set_deadline(std::chrono::steady_clock::duration limit) {
-    deadline_ = std::chrono::steady_clock::now() + limit;
+void Connection::set_deadline(Deadline& deadline, std::chrono::steady_clock::duration limit) {
+    deadline = deadline_after(limit);
     // Moving a timer costs more than letting it wake early and look again.
-    if (!watching_ || watchdog_.expiry() > *deadline_) {
-        wait_until(*deadline_);
+    if (!watching_ || watchdog_.expiry() > *deadline) {
+        wait_until(*deadline);
     }
+}
+
+Connection::Deadline Connection::next_deadline() const {
+    if (read_deadline_ && write_deadline_) {
+        return std::min(*read_deadline_, *write_deadline_);
+    }
+    return read_deadline_ ? read_deadline_ : write_deadline_;
 }
 
 void Connection::wait_until(std::chrono::steady_clock::time_point time) {
@@ -539,11 +562,12 @@ void Connection::wait_until(std::chrono::steady_clock::time_point time) {
             return;
         }
         self->watching_ = false;
-        if (!self->deadline_) {
+        const auto deadline = self->next_deadline();
+        if (!deadline) {
             return;
         }
-        if (std::chrono::steady_clock::now() < *self->deadline_) {
-            self->wait_until(*self->deadline_);
+        if (std::chrono::steady_clock::now() < *deadline) {
+            self->wait_until(*deadline);
             return;
         }
         self->timed_out_ = true;

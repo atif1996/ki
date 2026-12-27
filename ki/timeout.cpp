@@ -1,6 +1,7 @@
 #include <ki/timeout.hpp>
 
 #include <ki/detail/cancellable.hpp>
+#include <ki/detail/deadline.hpp>
 
 #include <asio/post.hpp>
 #include <asio/steady_timer.hpp>
@@ -27,7 +28,7 @@ Middleware timeout(std::chrono::steady_clock::duration limit) {
         return [limit, next = std::move(next)](Request& req, Response& res) -> asio::awaitable<Result> {
             auto& context = req.context();
             const auto outer = context.deadline();
-            const auto own = std::chrono::steady_clock::now() + limit;
+            const auto own = detail::deadline_after(limit);
             const auto deadline = outer ? std::min(*outer, own) : own;
 
             const auto state = std::make_shared<State>();
@@ -68,7 +69,8 @@ Middleware timeout(std::chrono::steady_clock::duration limit) {
             if (ended.exception) {
                 std::rethrow_exception(ended.exception);
             }
-            if (state->expired && !res.headers_sent()) {
+            // What the handler wrote may not have been sent yet. If it was, the server cuts the response short.
+            if (state->expired && (!ended.result || !res.headers_sent())) {
                 co_return std::unexpected(Error{.status = Status::service_unavailable,
                                                 .message = "the request took too long",
                                                 .cause = std::make_error_code(std::errc::timed_out)});

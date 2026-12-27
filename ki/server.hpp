@@ -46,7 +46,7 @@ struct ServerOptions {
     // idle_timeout is how long a connection may wait for its next request, with keep_alive.
     std::chrono::steady_clock::duration idle_timeout = std::chrono::seconds{60};
     // stall_timeout is how long a body may go without a byte moving, in either direction. A transfer that keeps
-    // moving is never ended by it, however slow.
+    // moving is never ended by it, however slow, but on Windows a response moves in steps of up to 64 KB.
     std::chrono::steady_clock::duration stall_timeout = std::chrono::seconds{30};
     // request_timeout, when set, is ki::timeout around every request, transfers included.
     std::optional<std::chrono::steady_clock::duration> request_timeout{};

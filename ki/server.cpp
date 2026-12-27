@@ -1,6 +1,7 @@
 #include <ki/server.hpp>
 
 #include <ki/detail/connection.hpp>
+#include <ki/detail/deadline.hpp>
 #include <ki/timeout.hpp>
 
 #include <asio/as_tuple.hpp>
@@ -26,6 +27,9 @@ constexpr auto checked = asio::as_tuple(asio::use_awaitable);
 
 std::shared_ptr<ServerState> make_state(Handler handler, ServerOptions options) {
     auto state = std::make_shared<ServerState>();
+    if (!handler) {
+        state->errors.push_back({.message = "the server has no handler"});
+    }
     state->handler =
         options.request_timeout ? timeout(*options.request_timeout)(std::move(handler)) : std::move(handler);
     state->options = std::move(options);
@@ -116,11 +120,7 @@ Server::Server(const HostRouter& router, ServerOptions options) : state_{make_st
     HostRouter{router}.freeze();
 }
 
-Server::Server(Handler handler, ServerOptions options) : state_{make_state(std::move(handler), std::move(options))} {
-    if (!state_->handler) {
-        state_->errors.push_back({.message = "the server has no handler"});
-    }
-}
+Server::Server(Handler handler, ServerOptions options) : state_{make_state(std::move(handler), std::move(options))} {}
 
 std::expected<tcp::endpoint, Error> Server::listen(asio::any_io_executor executor, const tcp::endpoint& endpoint) {
     if (!state_->errors.empty()) {
@@ -166,7 +166,7 @@ std::expected<tcp::endpoint, Error> Server::listen(asio::any_io_executor executo
 
 asio::awaitable<Result> Server::shutdown(std::chrono::steady_clock::duration limit) {
     const auto state = state_;
-    const auto deadline = std::chrono::steady_clock::now() + limit;
+    const auto deadline = detail::deadline_after(limit);
     {
         // Under the lock, so that no connection is added after those below are listed.
         const std::scoped_lock lock{state->mutex};

@@ -21,6 +21,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 namespace ki {
 namespace {
 
@@ -55,10 +59,12 @@ constexpr std::array types{
 };
 
 std::optional<ContentType> type_of(const fs::path& path) {
-    auto extension = path.extension().string();
-    std::ranges::transform(extension, extension.begin(),
-                           [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-    const auto found = std::ranges::find(types, extension, &Type::first);
+    // Compared as the system stores it: on Windows, path::string throws for what the code page lacks.
+    const auto extension = path.extension();
+    const auto same = [](fs::path::value_type a, char b) { return (a >= 'A' && a <= 'Z' ? a - 'A' + 'a' : a) == b; };
+    const auto found = std::ranges::find_if(
+        types, [&](std::string_view known) { return std::ranges::equal(extension.native(), known, same); },
+        &Type::first);
     return found == types.end() ? std::nullopt : std::optional{found->second};
 }
 
@@ -85,7 +91,10 @@ std::optional<Version> version_of(const fs::path& path) {
 
 std::chrono::sys_seconds to_time(fs::file_time_type time) {
 #if defined(_MSC_VER)
-    return std::chrono::floor<std::chrono::seconds>(std::chrono::clock_cast<std::chrono::system_clock>(time));
+    // Not clock_cast: it needs the time zone database, which Windows before version 1903 does not have.
+    constexpr std::chrono::seconds from_1601_to_1970{11'644'473'600};
+    return std::chrono::floor<std::chrono::seconds>(
+        std::chrono::sys_time<fs::file_time_type::duration>{time.time_since_epoch() - from_1601_to_1970});
 #else
     return std::chrono::floor<std::chrono::seconds>(fs::file_time_type::clock::to_sys(time));
 #endif
@@ -225,7 +234,7 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
 }
 
 // relative_path turns what a route matched into a path below the folder, or nothing for a name that is not a plain
-// one: "..", a separator hidden in an escape, or on Windows a drive or a stream.
+// one: "..", a separator hidden in an escape, or on Windows a drive, a stream or a name that is not UTF-8.
 std::optional<fs::path> relative_path(std::string_view routed) {
     fs::path path;
     while (!routed.empty()) {
@@ -240,10 +249,18 @@ std::optional<fs::path> relative_path(std::string_view routed) {
         if (name->find(':') != std::string::npos) {
             return std::nullopt;
         }
+        // Not fs::path's own conversion, which throws. UTF-16 never has more units than UTF-8 has bytes.
+        const auto size = static_cast<int>(name->size());
+        std::wstring wide(name->size(), L'\0');
+        const auto units = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name->data(), size, wide.data(), size);
+        if (units <= 0) {
+            return std::nullopt;
+        }
+        wide.resize(static_cast<std::size_t>(units));
+        path /= wide;
+#else
+        path /= *name;
 #endif
-        std::u8string utf8(name->size(), u8'\0');
-        std::ranges::transform(*name, utf8.begin(), [](char c) { return static_cast<char8_t>(c); });
-        path /= fs::path{utf8};
     }
     return path;
 }

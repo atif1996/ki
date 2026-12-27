@@ -73,6 +73,7 @@ TEST_CASE("listen reports why it cannot serve", "[REQ-KISERVE-001]") {
     asio::io_context io;
     REQUIRE_FALSE(ki::Server{ki::Handler{hello}}.listen(io.get_executor(), server.endpoint));
     REQUIRE_FALSE(ki::Server{ki::Handler{}}.listen(io.get_executor(), {}));
+    REQUIRE_FALSE(ki::Server{ki::Handler{}, {.request_timeout = 1s}}.listen(io.get_executor(), {}));
     ki::Router broken;
     broken.get("no-slash", hello);
     REQUIRE_FALSE(ki::Server{broken}.listen(io.get_executor(), {asio::ip::address_v4::loopback(), 0}));

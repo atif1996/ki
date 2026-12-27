@@ -2,6 +2,7 @@
 
 #include "server_support.hpp"
 
+#include <asio/experimental/awaitable_operators.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 using namespace ki::testing;
@@ -170,6 +171,80 @@ TEST_CASE("a slow transfer that keeps moving outlasts the stall limit", "[REQ-KI
     REQUIRE(client.request(get("/")).body == std::string(15, 'x'));
 }
 
+TEST_CASE("a slow client may take longer than the stall limit for one write", "[REQ-KISERVE-017]") {
+    constexpr std::size_t size_of_write = std::size_t{8} << 20U;
+    TestServer server{[](Request&, Response& res) -> Task {
+                          auto out = res.writer(ki::Status::ok, ki::mime::binary);
+                          for (int n = 0; n < 2; ++n) {
+                              if (auto sent = co_await out.write(std::string(size_of_write, 'a')); !sent) {
+                                  co_return sent;
+                              }
+                          }
+                          co_return Result{};
+                      },
+                      {.stall_timeout = 1s}};
+    Client client{server.endpoint};
+    client.send(get("/"));
+    // At most 64 KB each time, so about 2 s for each write.
+    while (client.unread().size() < 2 * size_of_write && client.receive()) {
+        std::this_thread::sleep_for(15ms);
+    }
+    const auto reply = client.read();
+    REQUIRE(reply.ended);
+    REQUIRE(reply.body.size() == 2 * size_of_write);
+}
+
+TEST_CASE("a client that stops sending is noticed while the response is sent", "[REQ-KISERVE-016]") {
+    std::atomic<bool> ended = false;
+    std::optional<CancelCause> cause;
+    TestServer server{[&](Request& req, Response& res) -> Task {
+                          using namespace asio::experimental::awaitable_operators;
+                          const auto respond = [&]() -> Task {
+                              auto out = res.writer(ki::Status::ok, ki::mime::binary);
+                              co_await pause(50ms);
+                              (void)co_await out.write("x");
+                              co_return co_await out.flush();
+                          };
+                          const auto receive = [&]() -> Task {
+                              co_await asio::this_coro::throw_if_cancelled(false);
+                              const auto body = co_await req.read_all(100);
+                              cause = req.context().cause();
+                              ended = true;
+                              co_return body ? Result{} : Result{std::unexpected(body.error())};
+                          };
+                          auto [received, responded] = co_await (receive() && respond());
+                          co_return received;
+                      },
+                      {.stall_timeout = 200ms}};
+    Client client{server.endpoint};
+    const auto begin = Clock::now();
+    client.send("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nabc");
+    REQUIRE(eventually([&] { return ended.load(); }, 5s));
+    require_acted(begin, 200ms);
+    REQUIRE(cause == CancelCause::client_stalled);
+}
+
+TEST_CASE("the longest possible limits never pass", "[REQ-KISERVE-017][REQ-KISERVE-019]") {
+    constexpr auto longest = Clock::duration::max();
+    std::atomic<bool> started = false;
+    TestServer server{
+        [&](Request& req, Response& res) -> Task {
+            started = true;
+            co_await pause(100ms);
+            co_return co_await size(req, res);
+        },
+        {.header_timeout = longest, .idle_timeout = longest, .stall_timeout = longest, .request_timeout = longest}};
+    Client client{server.endpoint};
+    REQUIRE(client.request(post("/", "abc")).body == "3");
+    std::this_thread::sleep_for(50ms);
+    started = false;
+    client.send(post("/", "abcd"));
+    REQUIRE(eventually([&] { return started.load(); }));
+    auto shutdown = server.begin_shutdown(longest);
+    REQUIRE(client.read().body == "4");
+    REQUIRE(shutdown.get().has_value());
+}
+
 TEST_CASE("a handler may take longer than every connection limit", "[REQ-KISERVE-017]") {
     TestServer server{[](Request&, Response& res) -> Task {
                           co_await pause(300ms);
@@ -311,6 +386,19 @@ TEST_CASE("the server's request limit answers 503 and the connection goes on", "
     REQUIRE(client.request(get("/slow")).status == 503);
     require_acted(begin, 100ms);
     REQUIRE(client.request(get("/")).body == "quick");
+}
+
+TEST_CASE("a time limit is answered 503 when what was written is not sent yet", "[REQ-KISERVE-023]") {
+    TestServer server{[](Request&, Response& res) -> Task {
+                          auto out = res.writer(ki::Status::ok, ki::mime::csv);
+                          (void)co_await out.write("a,b\n");
+                          co_return std::unexpected(ki::Error{.cause = co_await pause(1h)});
+                      },
+                      {.request_timeout = 100ms}};
+    Client client{server.endpoint};
+    const auto reply = client.request(get("/"));
+    REQUIRE(reply.status == 503);
+    REQUIRE(reply.body.find("a,b") == std::string::npos);
 }
 
 TEST_CASE("a time limit ends a response that is still being sent", "[REQ-KISERVE-023]") {

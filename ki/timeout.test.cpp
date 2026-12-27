@@ -106,6 +106,16 @@ TEST_CASE("a handler that hides its timeout and sends nothing is answered 503", 
     REQUIRE(out.result.error().status == ki::Status::service_unavailable);
 }
 
+TEST_CASE("the longest possible timeout never passes", "[REQ-KISERVE-023]") {
+    const auto out = run(ki::timeout(Clock::duration::max())([](ki::Request& req, ki::Response& res) -> Task {
+        co_await pause(20ms);
+        REQUIRE_FALSE(req.context().cause());
+        co_return co_await res.text("done");
+    }));
+    REQUIRE(out.result);
+    REQUIRE(out.body == "done");
+}
+
 TEST_CASE("a nested timeout only brings the deadline forward", "[REQ-KISERVE-023]") {
     std::optional<Clock::time_point> outer;
     std::optional<Clock::time_point> inner;
