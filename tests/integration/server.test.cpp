@@ -88,9 +88,20 @@ TEST_CASE("listen reports why it cannot serve", "[REQ-KISERVE-001]") {
 
 TEST_CASE("serving freezes the router", "[REQ-KISERVE-001]") {
     auto router = routes();
-    const ki::Server server{router};
+    asio::io_context io;
+    const asio::ip::tcp::endpoint any{asio::ip::address_v4::loopback(), 0};
+    ki::Server server{router};
+    REQUIRE(server.listen(io.get_executor(), any));
     router.get("/late", hello);
     REQUIRE(router.errors().size() == 1);
+    REQUIRE_FALSE(server.listen(io.get_executor(), any));
+
+    ki::HostRouter hosts;
+    hosts.route("a.test", routes());
+    ki::Server hosting{hosts};
+    REQUIRE(hosting.listen(io.get_executor(), any));
+    hosts.route("b.test", hello);
+    REQUIRE_FALSE(hosting.listen(io.get_executor(), any));
 }
 
 TEST_CASE("one connection serves many requests", "[REQ-KISERVE-002]") {

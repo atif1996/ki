@@ -8,7 +8,8 @@ Limits and times are configurable unless a requirement says otherwise.
 ### REQ-KISERVE-001 — Serving
 
 ki shall accept TCP connections on a given address and port and pass each request to the application's handler. It
-shall report an address it cannot use, and a router with registration errors, instead of serving.
+shall report an address it cannot use, and a router with registration errors, instead of serving. Those include routes
+added after the server was made.
 
 **Verification:** test.
 

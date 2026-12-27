@@ -10,6 +10,7 @@
 #include <asio/steady_timer.hpp>
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <span>
@@ -34,7 +35,8 @@ struct Listener {
 struct ServerState {
     Handler handler{};
     ServerOptions options{};
-    std::vector<Error> errors{};
+    // registration_errors, when set, returns the errors that keep the server from listening.
+    std::function<std::vector<Error>()> registration_errors{};
     std::atomic<bool> stopping = false;
 
     std::mutex mutex{};

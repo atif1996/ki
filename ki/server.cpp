@@ -28,7 +28,7 @@ constexpr auto checked = asio::as_tuple(asio::use_awaitable);
 std::shared_ptr<ServerState> make_state(Handler handler, ServerOptions options) {
     auto state = std::make_shared<ServerState>();
     if (!handler) {
-        state->errors.push_back({.message = "the server has no handler"});
+        state->registration_errors = [] { return std::vector<Error>{{.message = "the server has no handler"}}; };
     }
     state->handler =
         options.request_timeout ? timeout(*options.request_timeout)(std::move(handler)) : std::move(handler);
@@ -111,20 +111,22 @@ bool is_idle(ServerState& state) {
 }  // namespace
 
 Server::Server(const Router& router, ServerOptions options) : state_{make_state(router, std::move(options))} {
-    state_->errors = router.errors();
+    state_->registration_errors = [router] { return router.errors(); };
     Router{router}.freeze();
 }
 
 Server::Server(const HostRouter& router, ServerOptions options) : state_{make_state(router, std::move(options))} {
-    state_->errors = router.errors();
+    state_->registration_errors = [router] { return router.errors(); };
     HostRouter{router}.freeze();
 }
 
 Server::Server(Handler handler, ServerOptions options) : state_{make_state(std::move(handler), std::move(options))} {}
 
 std::expected<tcp::endpoint, Error> Server::listen(asio::any_io_executor executor, const tcp::endpoint& endpoint) {
-    if (!state_->errors.empty()) {
-        return std::unexpected(state_->errors.front());
+    if (state_->registration_errors) {
+        if (auto errors = state_->registration_errors(); !errors.empty()) {
+            return std::unexpected(std::move(errors.front()));
+        }
     }
     if (state_->stopping) {
         return std::unexpected(Error{.message = "the server was shut down"});
