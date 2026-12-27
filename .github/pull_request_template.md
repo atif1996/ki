@@ -1,11 +1,20 @@
 <!-- Title: a Conventional Commit, "<type>(<scope>): <summary>", for example
      "feat(router): match routes by host". Types: feat, fix, perf, refactor,
      docs, test, build, ci, chore, revert; "feat!:" if it breaks the interface.
-     The PR is squash-merged, so the title is the commit on main and a release-notes line. -->
+     The PR is squash-merged: the title and this description are the commit on main, and the
+     title and the "Release notes" section are the release notes. -->
 
 ## What and why
 
 <!-- One or two sentences. -->
+
+<!-- Below: features added and bugs fixed, for users, one per bullet, and the issues closed.
+     Leave the bullets out if users see no change. -->
+
+## Release notes
+
+- 
+- Closes #
 
 ## Requirements
 
@@ -20,8 +29,6 @@
 
 <!-- If this PR changes an existing requirement, say what that affects:
 Impact: the tests, issues, other requirements and products it touches. -->
-
-Closes #
 
 ## Definition of done
 
