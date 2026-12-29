@@ -50,6 +50,7 @@ python tools/pr_check.py --base origin/main                             # before
   `docs/process/hazards.toml`, never the Markdown next to them: `make genreq` checks the TOML
   and writes it. Commit both files. The `process` check fails if the TOML is wrong or the
   Markdown is out of date. Run `make hooks` once per clone to catch that at the commit.
+  Both need Python 3.11 or later; set `PYTHON` to choose one.
 - **A requirement is fixed once a full release contains it** (tag `vX.Y.Z`; a release candidate
   does not count). Until then, edit or delete it in place. After that, withdraw it: add
   `withdrawn = "replaced by REQ-..."`, keep its ID and title, delete the rest, and add a new

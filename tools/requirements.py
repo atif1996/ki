@@ -62,6 +62,15 @@ LABELS = {"Derived from": "derived_from", "Verification": "verification",
           "Withdrawn": "withdrawn"}
 HEAD = ("title", "intro", "sections")  # the rest are requirements
 FIELD = re.compile(rf"\*\*({'|'.join(LABELS)}):\*\*[ \t]*(.*)")
+GENERATED = "<!-- Generated from "
+MISREAD = ("holds text that would read as a heading or a field in the "
+           "Markdown")
+
+
+def misread(text):
+    """Whether the Markdown's readers would take part of text, which is not a
+    field or an entry, for one: they go by headings and field labels."""
+    return bool(re.search(r"(?m)^[ \t]*#{1,3}[ \t]", text) or FIELD.search(text))
 
 
 def check_entry(ident, entry):
@@ -82,7 +91,7 @@ def check_entry(ident, entry):
                 isinstance(i, str) and re.fullmatch(pattern, i)
                 for i in value)):
             found.append(f"{ident}: {name} must be a list of IDs such as "
-                         f"{'UN' if name == 'derived_from' else 'REQ'}-AREA-001")
+                         f"{'UN' if name == 'derived_from' else 'REQ'}-AREA-NNN")
     if found:
         return found
     needed = ["title"] + ["requirement", "verification"] * (
@@ -101,13 +110,8 @@ def check_entry(ident, entry):
     for name in ("verification", "notes", "withdrawn"):
         if re.search(r"\n[ \t]*\n", entry.get(name, "").strip()):
             found.append(f"{ident}: {name} must be one paragraph")
-    # The Markdown marks entries by headings and fields by their labels.
-    for name in TEXTS:
-        if re.search(r"(?m)^#{1,3} ", entry.get(name, "")) or any(
-                FIELD.match(line) for line in entry.get(name, "").splitlines()):
-            found.append(f"{ident}: a line in {name} would read as a heading "
-                         f"or a field in the Markdown")
-    return found
+    return found + [f"{ident}: {name} {MISREAD}" for name in TEXTS
+                    if misread(entry.get(name, ""))]
 
 
 def parse(path):
@@ -131,6 +135,11 @@ def load(path):
             isinstance(text, str) for text in sections.values()):
         errors.append("sections must hold a text for each heading")
         sections = {}
+    else:
+        errors += [f"section '{name}' {MISREAD}" for name, text
+                   in sections.items() if misread(name) or misread(text)]
+    errors += [f"{name} {MISREAD}" for name in ("title", "intro")
+               if misread(str(data.get(name, "")))]
     entries = {i: e for i, e in data.items() if i not in HEAD}
     for ident, entry in entries.items():
         errors += check_entry(ident, entry)
@@ -187,6 +196,9 @@ def load_hazards(path, reqs):
     errors = [f"{name} must be text" for name in ("title", "intro", "notes")
               if not isinstance(data.get(name, None if name == "title" else ""),
                                 str)]
+    errors += [f"{name} must not hold a table: each hazard is a [HAZ-AREA-NNN] "
+               f"table in the TOML" for name in ("intro", "notes")
+               if re.search(r"(?m)^[ \t]*\|", str(data.get(name, "")))]
     areas = {i.rsplit("-", 1)[0] for i in reqs}
     for ident, entry in data.items():
         if ident in ("title", "intro", "notes"):
@@ -211,7 +223,7 @@ def load_hazards(path, reqs):
         if not isinstance(controls, list) or not all(
                 isinstance(i, str) and re.fullmatch(REQ, i) for i in controls):
             errors.append(f"{ident}: controls must be a list of IDs such as "
-                          f"REQ-AREA-001; other text goes in labeling or note")
+                          f"REQ-AREA-NNN; other text goes in labeling or note")
             continue
         errors += [f"{ident} lists {i}, which is not a requirement here"
                    for i in controls
@@ -222,7 +234,7 @@ def load_hazards(path, reqs):
 
 
 def generated(name):
-    return (f"<!-- Generated from {name}. Do not edit: change that file, then "
+    return (f"{GENERATED}{name}. Do not edit: change that file, then "
             f"run\n     python tools/requirements.py (make genreq). -->")
 
 
@@ -275,9 +287,10 @@ def convert(text):
                 sections.append(f"{json.dumps(section, ensure_ascii=False)} = "
                                 f"{quoted(body)}")
             continue
-        match = re.fullmatch(rf"### ({REQ})[ —-]*(.*)", heading)
+        match = re.fullmatch(rf"### ({REQ}) — (\S.*)", heading)
         if not match:
-            raise ValueError(f"'{heading}' is not a requirement or a section")
+            raise ValueError(f"'{heading}' is not a section or a requirement, "
+                             f"'### REQ-AREA-NNN — Title'")
         ident, title = match.groups()
         fields, lines, current = {}, [], None
         for line in body.splitlines():
@@ -326,6 +339,8 @@ def convert_hazards(text):
     if not match:
         raise ValueError("it is not a title, text, one table and text")
     title, intro, table, notes = (part.strip() for part in match.groups())
+    if re.search(r"(?m)^[ \t]*\|", notes):
+        raise ValueError("it has more than one table")
     out = [f"{name} = {quoted(value)}" for name, value in
            (("title", title), ("intro", intro), ("notes", notes)) if value]
     header, _, *rows = ([c.strip() for c in line.strip().strip("|").split("|")]
@@ -413,13 +428,13 @@ def main():
             if not wrong:
                 output[hazards.with_suffix(".md")] = hazard_markdown(
                     hazards.name, data)
-        elif sources and hazards.with_suffix(".md").exists():
-            errors.append(f"{hazards.with_suffix('.md')} has no "
-                          f"{hazards.name}: run --convert")
-        if sources:
-            errors += [f"{p} has no {p.stem}.toml: write it there, or run "
-                       f"--convert" for p in written(folder)
-                       if not p.with_suffix(".toml").exists()]
+        # In a converted repo, or if it was generated, Markdown needs its TOML.
+        errors += [f"{p} has no {p.stem}.toml: write it there, or run "
+                   f"--convert if the Markdown was never generated"
+                   for p in [*written(folder), hazards.with_suffix(".md")]
+                   if p.exists() and not p.with_suffix(".toml").exists()
+                   and (sources or p.read_text(encoding="utf-8")
+                        .startswith(GENERATED))]
     if not errors:
         for path, text in output.items():
             if path.exists() and path.read_text(encoding="utf-8") == text:

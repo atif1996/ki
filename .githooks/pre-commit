@@ -1,14 +1,17 @@
 #!/bin/sh
 # Stops a commit whose requirements or hazards are wrong or whose Markdown is out of date.
 # Turn it on with: make hooks. CI runs the same check.
-files='docs/requirements docs/process/hazards.toml docs/process/hazards.md'
-git diff --cached --quiet -- $files && exit 0
+set -- ':(glob)docs/requirements/*.toml' ':(glob)docs/requirements/*.md' \
+    docs/process/hazards.toml docs/process/hazards.md \
+    ':(exclude,glob)**/._*' ':(exclude)docs/requirements/README.md'
+git diff --cached --quiet -- "$@" && exit 0
 if ! make --no-print-directory checkreq; then
-    echo "Fix the TOML, run 'make genreq', and add both files." >&2
+    echo "The check failed. If it reports errors, fix the TOML, run 'make genreq', and add both" >&2
+    echo "files. If Python did not start, set PYTHON to Python 3.11 or later." >&2
     exit 1
 fi
 # The check reads the working tree, so that must be what is committed.
-if git status --porcelain -- $files | grep -q '^.[^ ]'; then
+if git status --porcelain -- "$@" | grep -q '^.[^ ]'; then
     echo "Requirements or hazards have changes that are not added: git add them." >&2
     exit 1
 fi

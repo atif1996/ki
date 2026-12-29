@@ -307,7 +307,9 @@ def main():
         if deleted:
             names = ", ".join(sorted(deleted))
             warnings.append(f"the PR deletes {names}, already released: keep "
-                            f"each entry and add a **Withdrawn:** line with the reason")
+                            f"each entry and add the reason, as withdrawn = "
+                            f"\"...\" in the TOML, or a **Withdrawn:** line "
+                            f"if the repo has only Markdown")
         unstated = {i for ids in held.values() for i in ids} - exceptions(body)
         if unstated and pr:
             errors.append(f"changing or deleting a released requirement needs "
