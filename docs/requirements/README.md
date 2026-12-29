@@ -14,8 +14,11 @@ ki shall ... (testable).
 **Notes:** rationale, open decisions.
 
 ### REQ-KIROUTE-004 — A withdrawn requirement
-**Withdrawn:** replaced by REQ-KIROUTE-005. The entry and its ID stay.
+**Withdrawn:** replaced by REQ-KIROUTE-005. Its ID and title stay.
 ```
+
+A requirement can be edited or deleted until a full release (`vX.Y.Z`) contains it. After that it is only withdrawn:
+its ID and title stay, and its text is deleted. A field, such as the notes, ends at a blank line.
 
 - `test` or `benchmark`: Catch2 tests tagged with the ID, for example `[REQ-KIROUTE-003]`.
 - `manual`: a procedure in `docs/verification/`.

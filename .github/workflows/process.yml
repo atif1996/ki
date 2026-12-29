@@ -1,6 +1,6 @@
 # Checks each pull request against how the repository works (tools/pr_check.py).
-# It reruns on each review: deleting a requirement passes only once an owner
-# from .github/CODEOWNERS approves the PR's latest commit.
+# It reruns on each review: changing or deleting a released requirement passes
+# only once an owner from .github/CODEOWNERS approves the PR's latest commit.
 name: process
 
 on:

@@ -43,10 +43,26 @@ python tools/pr_check.py --base origin/main                             # before
 - **Requirements are found as we go.** New or changed behavior needs a requirement in
   `docs/requirements/`, written in the same PR as the code, unless the owner
   asks for it first. Never change behavior without one.
-- A requirement on `main` does not change: withdraw it (`**Withdrawn:** replaced by REQ-...`) and
-  add a new one with a new ID. Add an `Impact:` line to the PR description saying which
-  tests, issues, requirements and products the replacement affects. A requirement that the PR
-  itself adds is edited in place.
+<!-- process rules: start. The same in every repo; do not edit here. -->
+- **A requirement is fixed once a full release contains it** (tag `vX.Y.Z`; a release candidate
+  does not count). Until then, edit or delete it in place. After that, withdraw it: add
+  `**Withdrawn:** replaced by REQ-...`, keep its ID and title, delete its text, and add a new
+  one with a new ID. Never use an ID again, even a deleted one's. Either way, add an `Impact:`
+  line to the PR description saying which tests, issues, requirements and products the change
+  affects.
+- **Changing the title or text of a released requirement, or deleting it, blocks the PR.** The
+  `process` check fails until the description has the line
+  `Released requirement exception: REQ-..., <reason>` and an owner in `.github/CODEOWNERS`
+  approves the PR, or opened it.
+  - **Why:** users rely on what a release said it does, and its test results are evidence for
+    that exact text. An edit would make them evidence for something never tested.
+  - **When an exception fits:** the meaning stays the same, as with a typo or a broken link.
+    If the behavior or its limits change, withdraw the requirement and add a new one.
+  - **If the check blocks you:** withdraw and replace. If you think an exception fits, ask the
+    owner, and add the line only when they agree. Never change the check to get past it.
+  - Not blocked: withdrawing, and the fields: the verification method, the notes, and the
+    `Derived from:` and `Allocated to:` links. A field ends at a blank line.
+<!-- process rules: end -->
 - Every requirement has a `**Verification:**` method:
   - `test` or `benchmark`: Catch2 tests tagged with the ID, for example `[REQ-KIROUTE-003]`.
   - `manual`: a procedure in `docs/verification/`.
