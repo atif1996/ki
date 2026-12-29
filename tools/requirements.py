@@ -7,7 +7,9 @@
                                           commit in this clone (make hooks)
 
 docs/requirements/<area>.toml is what people edit. <area>.md next to it is
-generated, for reading, and is committed with it: the other tools read it. A
+generated for people to read, and is committed with it. The other tools read the
+requirements through read(), below: from the TOML if there is one, or else from
+Markdown, as in older releases. A
 folder whose Markdown was not generated, and that has no TOML files, has not been
 converted, and there is nothing to check.
 
@@ -52,7 +54,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePath
 
 REQ = r"REQ-[A-Z]+-\d{3}"
 HAZ = r"HAZ-[A-Z]+-\d{3}"
@@ -67,22 +69,109 @@ LABELS = {"Derived from": "derived_from", "Verification": "verification",
 HEAD = ("title", "intro", "sections")  # the rest are requirements
 FIELD = re.compile(rf"\*\*({'|'.join(LABELS)}):\*\*[ \t]*(.*)")
 GENERATED = "<!-- Generated from "
-MISREAD = ("holds text that would read as a heading or a field in the "
-           "Markdown")
-
-
+ANOTHER = "has a heading with an ID, which looks like another requirement"
 # What make hooks installs. The hook itself stays in the repo, so an update
 # reaches every clone, and a branch without it is not checked.
 RUN_HOOK = "[ ! -f .githooks/pre-commit ] || sh .githooks/pre-commit || exit 1"
 LAUNCHER = f"#!/bin/sh\n# Installed by: make hooks\n{RUN_HOOK}\n"
 
 
-def misread(text, entry=False, before=""):
-    """Whether the Markdown's readers would take part of text for a heading or,
-    in an entry, for a field. before: what the text is written after."""
-    text = before + text.strip()  # as markdown() writes it
-    return bool(re.search(r"(?m)^#{1,3} ", text) or (
-        entry and re.search(FIELD.pattern, text, re.I)))
+def sources(paths):
+    """The files among paths that hold requirements. Where a TOML file exists,
+    the Markdown with the same name is generated from it, and is not read.
+    README.md holds the format's example; ._* are macOS metadata."""
+    paths = [p for p in map(PurePath, paths) if p.suffix in (".toml", ".md")
+             and p.name != "README.md" and not p.name.startswith("._")]
+    return [p for p in paths if p.suffix == ".toml"
+            or p.with_suffix(".toml") not in paths]
+
+
+def read(text, name, pattern=REQ):
+    """ID -> the fields of each requirement in a file's text, by their TOML
+    names and as text, whichever format name says it is in; and "markdown",
+    how it is shown. Raises ValueError if it is not TOML."""
+    if not str(name).endswith(".toml"):
+        return dict(read_markdown(text, pattern))
+    found = {}
+    for ident, entry in tomllib.loads(text).items():
+        if re.fullmatch(pattern, ident) and isinstance(entry, dict):
+            values = {k: ", ".join(map(str, v)) if isinstance(v, list)
+                      else str(v).strip() for k, v in entry.items()}
+            found[ident] = {k: v for k, v in values.items() if v}
+            found[ident]["markdown"] = block(ident, found[ident])
+    return found
+
+
+def read_markdown(text, pattern):
+    for part in re.split(r"(?m)^(?=#{1,3} )", text):
+        match = re.match(rf"### ({pattern})\b[ —-]*(.*)", part)
+        if not match:
+            continue
+        entry, wanted, current = {"title": match[2].strip()}, [], None
+        for line in part.splitlines()[1:]:
+            field = FIELD.match(line)
+            if field:
+                current = LABELS[field[1]]
+                if current in IDS:  # a list of IDs ends at its own line
+                    entry.setdefault(current, field[2])
+                    current = None
+                else:
+                    before = f"{entry[current]}\n" if current in entry else ""
+                    entry[current] = before + field[2]
+            elif not line.strip():
+                current = None
+                wanted.append("")
+            elif current:  # the rest end at a blank line
+                entry[current] += "\n" + line
+            else:
+                wanted.append(line)
+        entry["requirement"] = "\n".join(wanted)
+        for label, name in LABELS.items():  # one that does not start a line
+            inside = re.search(rf"(?i)\*\*{label}:\*\*(.*)", part)
+            if inside and name not in entry:
+                entry[name] = inside[1]
+        for name in IDS:
+            entry[name] = entry.get(name, "").strip().rstrip(".")
+        for name in ("verification", "withdrawn"):  # said on the label's line
+            if not entry.get(name, "").partition("\n")[0].strip():
+                entry.pop(name, None)
+        entry = {k: v.strip() for k, v in entry.items() if v.strip()}
+        yield match[1], {**entry, "markdown": part.strip()}
+
+
+def same(a, b, names=("title", "requirement", "verification", "derived_from",
+                      "allocated_to", "notes", "withdrawn")):
+    """Whether two read() entries say the same, in whichever format."""
+    return all((a or {}).get(n, "").split() == (b or {}).get(n, "").split()
+               for n in names)
+
+
+def prose(text, name):
+    """The text of a requirements file that is outside the entries."""
+    if not str(name).endswith(".toml"):
+        return text
+    data = tomllib.loads(text)
+    return "\n".join(strings([data.get("intro"), data.get("sections")]))
+
+
+def strings(value):
+    """Every text in TOML content, IDs included and comments left out."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield key
+            yield from strings(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from strings(inner)
+    elif isinstance(value, str):
+        yield value
+
+
+def names_another(text):
+    """Whether text has a heading with an ID: people would take what follows
+    for another requirement, but the tools would not."""
+    return bool(re.search(r"(?m)^ {0,3}#{1,6}[ \t].*\b(?:REQ|UN|HAZ)-[A-Z]+-\d{3}",
+                          text.strip()))
 
 
 def check_entry(ident, entry):
@@ -122,9 +211,8 @@ def check_entry(ident, entry):
     for name in ("verification", "notes", "withdrawn"):
         if re.search(r"\n[ \t]*\n", entry.get(name, "").strip()):
             found.append(f"{ident}: {name} must be one paragraph")
-    return found + [f"{ident}: {name} {MISREAD}" for name in TEXTS
-                    if misread(entry.get(name, ""), True,
-                               "" if name == "requirement" else "- ")]
+    return found + [f"{ident}: {name} {ANOTHER}" for name in TEXTS
+                    if names_another(entry.get(name, ""))]
 
 
 def parse(path):
@@ -149,11 +237,10 @@ def load(path):
         errors.append("sections must hold a text for each heading")
         sections = {}
     else:
-        errors += [f"section '{name}' {MISREAD}" for name, text
-                   in sections.items() if misread(name, before="- ") or misread(text)]
-    errors += [f"{name} {MISREAD}" for name in ("title", "intro")
-               if misread(str(data.get(name, "")),
-                          before="- " if name == "title" else "")]
+        errors += [f"section '{name}' {ANOTHER}" for name, text
+                   in sections.items() if names_another(text)]
+    errors += [f"{name} {ANOTHER}" for name in ("title", "intro")
+               if names_another(str(data.get(name, "")))]
     entries = {i: e for i, e in data.items() if i not in HEAD}
     for ident, entry in entries.items():
         errors += check_entry(ident, entry)
@@ -188,17 +275,22 @@ def markdown(name, data):
             blocks.append(f"## {section.strip()}")
             text = data.get("sections", {}).get(section, "").strip()
             blocks += [text] if text else []
-        blocks.append(f"### {ident} — {entry['title'].strip()}")
-        field = lambda label: (f"**{label}:** " + (
-            ", ".join(value) if isinstance(value, list) else value.strip())
-            for value in [entry.get(LABELS[label])] if value)
-        blocks += field("Derived from")
-        if "requirement" in entry:
-            blocks.append(entry["requirement"].strip())
-        fields = [line for label in LABELS if label != "Derived from"
-                  for line in field(label)]
-        blocks += ["\n".join(fields)] if fields else []
+        blocks.append(block(ident, entry))
     return "\n\n".join(blocks) + "\n"
+
+
+def block(ident, entry):
+    """The Markdown for one requirement."""
+    field = lambda label: (f"**{label}:** " + (
+        ", ".join(value) if isinstance(value, list) else value.strip())
+        for value in [entry.get(LABELS[label])] if value)
+    blocks = [f"### {ident} — {entry.get('title', '').strip()}",
+              *field("Derived from")]
+    if "requirement" in entry:
+        blocks.append(entry["requirement"].strip())
+    fields = [line for label in LABELS if label != "Derived from"
+              for line in field(label)]
+    return "\n\n".join(blocks + (["\n".join(fields)] if fields else []))
 
 
 def load_hazards(path, reqs):
@@ -279,6 +371,17 @@ def quoted(text):
     if "'''" in text or text.endswith("'"):
         return json.dumps(text, ensure_ascii=False)
     return f"'''\n{text}\n'''"
+
+
+def converted(text):
+    """TOML for a hand-written Markdown file, which must read back the same.
+    Raises ValueError if it cannot."""
+    result = convert(text)
+    old, new = read(text, "a.md"), read(result, "a.toml")
+    wrong = [i for i in old if not same(old[i], new.get(i))]
+    if wrong:
+        raise ValueError(f"converting it would change {', '.join(wrong)}")
+    return result
 
 
 def convert(text):
@@ -445,7 +548,8 @@ def main():
             target = path.with_suffix(".toml")
             if not target.exists():
                 try:
-                    output[target] = convert(path.read_text(encoding="utf-8"))
+                    output[target] = converted(
+                        path.read_text(encoding="utf-8"))
                 except ValueError as error:
                     errors.append(f"{path}: {error}")
         source = hazards.with_suffix(".md")
@@ -456,9 +560,9 @@ def main():
             except ValueError as error:
                 errors.append(f"{source}: {error}")
     else:
-        sources = sorted(p for p in folder.glob("*.toml")
+        files = sorted(p for p in folder.glob("*.toml")
                          if not p.name.startswith("._"))
-        for path in sources:
+        for path in files:
             data, wrong = load(path)
             errors += wrong
             for ident in (i for i in data if re.fullmatch(REQ, i)):
@@ -478,7 +582,7 @@ def main():
                    f"--convert if the Markdown was never generated"
                    for p in [*written(folder), hazards.with_suffix(".md")]
                    if p.exists() and not p.with_suffix(".toml").exists()
-                   and (sources or p.read_text(encoding="utf-8", errors="replace")
+                   and (files or p.read_text(encoding="utf-8", errors="replace")
                         .startswith(GENERATED))]
     if not errors:
         for path, text in output.items():

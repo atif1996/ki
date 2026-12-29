@@ -4,7 +4,7 @@
 
 - Every test tag [REQ-AREA-NNN] whose area is defined here names a requirement
   defined (or reserved) in docs/requirements/.
-- Every requirement has a **Verification:** method, and requirement files have
+- Every requirement has a verification method, and requirement files have
   ASCII names.
 - The pull request description (read from GITHUB_EVENT_PATH in CI) names a
   requirement ID, or ticks "No behavior change" or "No requirement added,
@@ -13,10 +13,10 @@
   description has an "Impact:" line saying what that affects (outside the
   template's comments).
 - A requirement is released once a full release's tag (vX.Y.Z, not a candidate)
-  contains it. Until then it can be edited or deleted. After that it gets a
-  **Withdrawn:** line, and its ID and title stay; its text may go. Changing its
-  title or text in another way, deleting it, or removing its **Withdrawn:** line
-  is a warning. In CI the check fails unless the description has
+  contains it. Until then it can be edited or deleted. After that it is
+  withdrawn, and its ID and title stay; its text may go. Changing its title or
+  text in another way, deleting it, or making it no longer withdrawn is a
+  warning. In CI the check fails unless the description has
   the line "Released requirement exception: <IDs>, <reason>", and an owner of
   the file it is in (in the base branch's CODEOWNERS) opened the PR or approves
   it at its latest commit. The process workflow reruns the check on each review
@@ -36,6 +36,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import requirements  # next to this file: reads the TOML or the Markdown
+
 REQ = r"REQ-[A-Z]+-\d{3}"
 SOURCES = {".cpp", ".cppm", ".ixx", ".h", ".hpp", ".py", ".ts", ".tsx"}
 # Build output and third-party code, not scanned for test tags.
@@ -46,9 +48,6 @@ METHODS = {"test", "tests", "benchmark", "benchmarks", "manual", "inspection",
            "analysis", "allocated"}
 TYPES = ("feat", "fix", "perf", "refactor", "docs", "test", "build", "ci",
          "chore", "revert")
-FIELD = re.compile(r"\*\*(?:Derived from|Verification|Allocated to|Notes|"
-                   r"Withdrawn):\*\*")
-ONE_LINE = re.compile(r"\*\*(?:Derived from|Allocated to):\*\*")
 TITLE = re.compile(rf"^({'|'.join(TYPES)})(\([a-z0-9._/-]+\))?!?: \S")
 
 
@@ -58,42 +57,22 @@ def git(*args):
     return result.stdout if result.returncode == 0 else None
 
 
-def entries(text):
-    """Requirement ID -> its entry."""
-    found = {}
-    for block in re.split(r"(?m)^(?=#{1,3} )", text):
-        match = re.match(rf"### ({REQ})\b", block)
-        if match:
-            found[match[1]] = block.strip()
-    return found
-
-
-def withdrawn(block):
-    return bool(re.search(r"\*\*Withdrawn:\*\*[ \t]*\S", block))
-
-
-def parts(block):
-    """An entry's title, and its text without its fields, which may change
-    after a release. A field ends at a blank line or at the next field; a
-    list of IDs ends at its own line."""
-    title, *lines = block.splitlines()
-    text, in_field = [], False
-    for line in lines:
-        if FIELD.match(line):
-            in_field = not ONE_LINE.match(line)
-        elif not line.strip():
-            in_field = False
-        elif not in_field:
-            text += line.split()
-    return title.split(), text
-
-
 def altered(old, new):
     """Whether an entry differs from old in what a release fixes: its title
     and text, and that it is withdrawn. Withdrawing it may remove the text."""
-    (old_title, old_text), (title, text) = parts(old), parts(new)
-    return (withdrawn(old) and not withdrawn(new)) or title != old_title or (
-        text != old_text and not (withdrawn(new) and not text))
+    return ("withdrawn" in old and "withdrawn" not in new) or (
+        not requirements.same(old, new, ["title"])) or (
+        not requirements.same(old, new, ["requirement"])
+        and not ("withdrawn" in new and "requirement" not in new))
+
+
+def read(text, name, errors):
+    """The requirements in a file's text; why it cannot be read is an error."""
+    try:
+        return requirements.read(text or "", name)
+    except ValueError as error:
+        errors.append(f"{name} cannot be read: {error}")
+        return {}
 
 
 def exceptions(body):
@@ -112,11 +91,11 @@ def exceptions(body):
 def requirement_files(ref):
     """The requirement files at a commit, tag or branch."""
     listed = git("ls-tree", "--name-only", f"{ref}:docs/requirements")
-    return {f"docs/requirements/{name}" for name in (listed or "").splitlines()
-            if requirement_file(name)}
+    return {f"docs/requirements/{name}" for name
+            in requirements.sources((listed or "").splitlines())}
 
 
-def released():
+def released(errors):
     """Requirement ID -> the first full release that contains it, and its entry
     in the last one. Read from the tags in this clone: CI fetches them all, a
     developer runs git fetch --tags."""
@@ -125,16 +104,10 @@ def released():
             if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
     for tag in sorted(tags, key=lambda t: [int(n) for n in t[1:].split(".")]):
         for name in requirement_files(tag):
-            for ident, block in entries(
-                    git("show", f"{tag}:{name}") or "").items():
-                found[ident] = (found.get(ident, (tag,))[0], block)
+            for ident, entry in read(git("show", f"{tag}:{name}"),
+                                     f"{tag}:{name}", errors).items():
+                found[ident] = (found.get(ident, (tag,))[0], entry)
     return found
-
-
-def requirement_file(name):
-    """README.md holds the format's example entry; ._* are macOS metadata."""
-    return name.endswith(".md") and not name.startswith("._") \
-        and name != "README.md"
 
 
 def covers(pattern, path):
@@ -209,31 +182,32 @@ def main():
     parser.add_argument("--base", help="the branch the PR merges into")
     args = parser.parse_args()
     errors = []
-    files = [p for p in sorted(Path("docs/requirements").glob("*.md"))
-             if requirement_file(p.name)]
+    files = requirements.sources(sorted(Path("docs/requirements").glob("*")))
     reqs, reserved = {}, set()
     for path in files:
         if not path.name.isascii():
             errors.append(f"{path}: name requirement files in ASCII, without "
                           f"accents")
-        text = path.read_text(encoding="utf-8", errors="replace")
-        reqs.update({i: (path, b) for i, b in entries(text).items()})
-        reserved |= set(re.findall(rf"(?m)^\|\s*({REQ})\s*\|", text))
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        found = read(text, path.as_posix(), errors)
+        reqs.update({i: (path, entry) for i, entry in found.items()})
+        if found:
+            reserved |= set(re.findall(rf"(?m)^\|\s*({REQ})\s*\|",
+                                       requirements.prose(text, path)))
     areas = {i.rsplit("-", 1)[0] for i in reqs}
 
-    for ident, (path, block) in sorted(reqs.items()):
-        # A field's value is on its own line, as the process tools read it.
-        if withdrawn(block):
+    for ident, (path, entry) in sorted(reqs.items()):
+        if "withdrawn" in entry:
             continue
-        found = re.search(r"(?i)\*\*Verification:\*\*[ \t]*([a-z]+)", block)
-        if not found or found[1].lower() not in METHODS:
-            errors.append(f"{ident} ({path}) needs a **Verification:** method: "
+        method = re.match(r"[a-z]*", entry.get("verification", "").lower())[0]
+        if method not in METHODS:
+            errors.append(f"{ident} ({path}) needs a verification method: "
                           f"test, benchmark, manual, inspection, analysis or "
                           f"allocated")
-        elif found[1].lower() == "allocated" and not re.search(
-                rf"\*\*Allocated to:\*\*[^\n]*{REQ}", block):
-            errors.append(f"{ident} ({path}) is verified as allocated but has "
-                          f"no **Allocated to:** requirements")
+        elif method == "allocated" and not re.search(
+                REQ, entry.get("allocated_to", "")):
+            errors.append(f"{ident} ({path}) is verified as allocated but is "
+                          f"allocated to no requirement")
 
     for source in Path(".").rglob("*"):
         if source.suffix not in SOURCES or source.name.startswith("._") \
@@ -273,23 +247,24 @@ def main():
         changed, deleted = [], []
         held = {}  # (file, changing or deleting) -> released IDs
         dropped = []  # deleted, and never released
-        fixed = released()
-        base_files = requirement_files(args.base)
-        for name in sorted(base_files | {p.as_posix() for p in files}):
+        fixed = released(errors)
+        for name in sorted(requirement_files(args.base)):
             old = git("show", f"{args.base}:{name}")
-            for ident, block in entries(old or "").items():
+            for ident, before in read(old, f"{args.base}:{name}",
+                                      errors).items():
                 now = reqs.get(ident)
                 if now is None and ident not in fixed:
                     dropped.append(ident)
                 elif now is None:
                     deleted.append(ident)
                     held.setdefault((name, "deleting"), []).append(ident)
-                elif now[1].split() != block.split():
+                elif not requirements.same(before, now[1]):
                     changed.append(ident)
                     # Restoring the released text is not a change to it.
-                    if ident in fixed and altered(block, now[1]) and (
+                    if ident in fixed and altered(before, now[1]) and (
                             altered(fixed[ident][1], now[1])
-                            or withdrawn(block) and not withdrawn(now[1])):
+                            or "withdrawn" in before
+                            and "withdrawn" not in now[1]):
                         held.setdefault((name, "changing"), []).append(ident)
                         warnings.append(
                             f"the PR changes {ident}, released in "
