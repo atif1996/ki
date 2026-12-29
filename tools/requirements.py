@@ -104,7 +104,8 @@ def read(text, name, pattern=REQ):
 
 def read_markdown(text, pattern):
     for part in re.split(r"(?m)^(?=#{1,3} )", text):
-        match = re.match(rf"### ({pattern})\b[ —-]*(.*)", part)
+        # One dash between the ID and the title; another is part of the title.
+        match = re.match(rf"### ({pattern})\b[ \t]*(?:[—-](?=\s))?(.*)", part)
         if not match:
             continue
         entry, wanted, current = {"title": match[2].strip()}, [], None
@@ -113,7 +114,8 @@ def read_markdown(text, pattern):
             if field:
                 current = LABELS[field[1]]
                 if current in IDS:  # a list of IDs ends at its own line
-                    entry.setdefault(current, field[2])
+                    entry[current] = ", ".join(filter(None, [
+                        entry.get(current), field[2].strip().rstrip(".")]))
                     current = None
                 else:
                     before = f"{entry[current]}\n" if current in entry else ""
@@ -127,16 +129,31 @@ def read_markdown(text, pattern):
                 wanted.append(line)
         entry["requirement"] = "\n".join(wanted)
         for label, name in LABELS.items():  # one that does not start a line
-            inside = re.search(rf"(?i)\*\*{label}:\*\*(.*)", part)
+            inside = re.search(rf"\*\*{label}:\*\*(.*)", part)
             if inside and name not in entry:
                 entry[name] = inside[1]
         for name in IDS:
             entry[name] = entry.get(name, "").strip().rstrip(".")
-        for name in ("verification", "withdrawn"):  # said on the label's line
-            if not entry.get(name, "").partition("\n")[0].strip():
-                entry.pop(name, None)
+        # These two are said on the label's own line: the first that has one.
+        for label, name in (("(?i:Verification)", "verification"),
+                            ("Withdrawn", "withdrawn")):
+            said = re.search(rf"\*\*{label}:\*\*[ \t]*(\S.*)", part)
+            value = entry.pop(name, "").strip()
+            if said:
+                entry[name] = value if value.startswith(said[1].strip()) \
+                    else f"{said[1]}\n{value}"
+            elif value:  # says nothing, but a change to it is still a change
+                entry["notes"] = f"{entry.get('notes', '')}\n{value}"
         entry = {k: v.strip() for k, v in entry.items() if v.strip()}
         yield match[1], {**entry, "markdown": part.strip()}
+
+
+def repeated(text, name, pattern=REQ):
+    """The IDs that a Markdown file defines more than once. In TOML that is an
+    error in itself."""
+    found = [] if str(name).endswith(".toml") else re.findall(
+        rf"(?m)^### ({pattern})\b", text)
+    return sorted({i for i in found if found.count(i) > 1})
 
 
 def same(a, b, names=("title", "requirement", "verification", "derived_from",
@@ -152,6 +169,13 @@ def prose(text, name):
         return text
     data = tomllib.loads(text)
     return "\n".join(strings([data.get("intro"), data.get("sections")]))
+
+
+def reservations(text, name):
+    """ID -> its table row, for the IDs that a file reserves for another repo.
+    In TOML the table goes in intro or in a text under [sections]."""
+    return {m[1]: m[0] for m in re.finditer(rf"(?m)^\|\s*({REQ})\s*\|.*",
+                                            prose(text, name))}
 
 
 def strings(value):
@@ -378,9 +402,13 @@ def converted(text):
     Raises ValueError if it cannot."""
     result = convert(text)
     old, new = read(text, "a.md"), read(result, "a.toml")
-    wrong = [i for i in old if not same(old[i], new.get(i))]
+    wrong = sorted(i for i in old.keys() | new.keys()
+                   if i not in old or i not in new or not same(old[i], new[i]))
     if wrong:
         raise ValueError(f"converting it would change {', '.join(wrong)}")
+    if reservations(text, "a.md") != reservations(result, "a.toml"):
+        raise ValueError("a table that reserves IDs is below a requirement, "
+                         "and would become part of it: move it to the top")
     return result
 
 
@@ -498,24 +526,28 @@ def written(folder):
 
 
 def install_hook():
-    """Makes git run .githooks/pre-commit in this clone. git's own setting,
+    """Makes git run .githooks/pre-commit in this clone, if it has no hook of
+    its own. Anyone else adds the line themselves. git's setting for this,
     core.hooksPath, would also run any other hook that a branch adds there."""
     git = lambda *args: subprocess.run(["git", *args], capture_output=True,
                                        text=True).stdout.strip()
-    if git("config", "--local", "core.hooksPath") == ".githooks":
-        git("config", "--local", "--unset", "core.hooksPath")
-    elsewhere = git("config", "core.hooksPath")
-    hook = Path(git("rev-parse", "--git-common-dir") or ".git") / "hooks/pre-commit"
-    if elsewhere:
-        hook = Path(elsewhere) / "pre-commit"
-    old = hook.read_text(encoding="utf-8", errors="replace") if hook.exists() else ""
-    if RUN_HOOK in old.splitlines():
-        print(f"{hook} already runs .githooks/pre-commit")
+    folder = git("rev-parse", "--git-path", "hooks")  # as git itself reads it
+    if not folder:
+        print("error: this is not a git repository, or git is not installed")
+        return 1
+    hook, ours = Path(folder) / "pre-commit", Path(".githooks/pre-commit")
+    if hook.exists() and (ours.exists() and hook.samefile(ours) or RUN_HOOK in
+                          hook.read_text(encoding="utf-8", errors="replace")
+                          .splitlines()):
+        print(f"git already runs {ours}")
         return 0
-    ours = Path(".githooks/pre-commit").read_text(encoding="utf-8")
-    if elsewhere or old not in ("", ours):
-        print(f"error: {hook} is yours, so it is not changed: add this line to "
-              f"it\n{RUN_HOOK}")
+    if hook.exists() or hook.is_symlink():
+        print(f"error: {hook} is not this repo's, and is not changed. Add this "
+              f"line to it:\n{RUN_HOOK}")
+        return 1
+    if git("config", "core.hooksPath"):
+        print(f"error: git runs hooks from {folder}, which is not changed. To "
+              f"check commits, make an executable {hook} with:\n{LAUNCHER}")
         return 1
     hook.parent.mkdir(parents=True, exist_ok=True)
     hook.write_text(LAUNCHER, encoding="utf-8", newline="\n")

@@ -66,13 +66,13 @@ def altered(old, new):
         and not ("withdrawn" in new and "requirement" not in new))
 
 
-def read(text, name, errors):
-    """The requirements in a file's text; why it cannot be read is an error."""
+def read(text, name, messages):
+    """The requirements in a file's text, or None and a message."""
     try:
         return requirements.read(text or "", name)
     except ValueError as error:
-        errors.append(f"{name} cannot be read: {error}")
-        return {}
+        messages.append(f"{name} cannot be read: {error}")
+        return None
 
 
 def exceptions(body):
@@ -95,7 +95,7 @@ def requirement_files(ref):
             in requirements.sources((listed or "").splitlines())}
 
 
-def released(errors):
+def released(messages):
     """Requirement ID -> the first full release that contains it, and its entry
     in the last one. Read from the tags in this clone: CI fetches them all, a
     developer runs git fetch --tags."""
@@ -104,8 +104,8 @@ def released(errors):
             if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
     for tag in sorted(tags, key=lambda t: [int(n) for n in t[1:].split(".")]):
         for name in requirement_files(tag):
-            for ident, entry in read(git("show", f"{tag}:{name}"),
-                                     f"{tag}:{name}", errors).items():
+            for ident, entry in (read(git("show", f"{tag}:{name}"),
+                                      f"{tag}:{name}", messages) or {}).items():
                 found[ident] = (found.get(ident, (tag,))[0], entry)
     return found
 
@@ -190,10 +190,14 @@ def main():
                           f"accents")
         text = Path(path).read_text(encoding="utf-8", errors="replace")
         found = read(text, path.as_posix(), errors)
+        if found is None:
+            continue
+        errors += [f"{ident} is defined twice in {path.as_posix()}"
+                   for ident in requirements.repeated(text, path)]
+        errors += [f"{ident} is defined in both {reqs[ident][0].as_posix()} and "
+                   f"{path.as_posix()}" for ident in found if ident in reqs]
         reqs.update({i: (path, entry) for i, entry in found.items()})
-        if found:
-            reserved |= set(re.findall(rf"(?m)^\|\s*({REQ})\s*\|",
-                                       requirements.prose(text, path)))
+        reserved |= requirements.reservations(text, path).keys()
     areas = {i.rsplit("-", 1)[0] for i in reqs}
 
     for ident, (path, entry) in sorted(reqs.items()):
@@ -247,29 +251,35 @@ def main():
         changed, deleted = [], []
         held = {}  # (file, changing or deleting) -> released IDs
         dropped = []  # deleted, and never released
-        fixed = released(errors)
+        fixed = released(warnings)
+        base, unread = {}, []  # ID -> its file and entry in the base branch
         for name in sorted(requirement_files(args.base)):
-            old = git("show", f"{args.base}:{name}")
-            for ident, before in read(old, f"{args.base}:{name}",
-                                      errors).items():
-                now = reqs.get(ident)
-                if now is None and ident not in fixed:
-                    dropped.append(ident)
-                elif now is None:
-                    deleted.append(ident)
-                    held.setdefault((name, "deleting"), []).append(ident)
-                elif not requirements.same(before, now[1]):
-                    changed.append(ident)
-                    # Restoring the released text is not a change to it.
-                    if ident in fixed and altered(before, now[1]) and (
-                            altered(fixed[ident][1], now[1])
-                            or "withdrawn" in before
-                            and "withdrawn" not in now[1]):
-                        held.setdefault((name, "changing"), []).append(ident)
-                        warnings.append(
-                            f"the PR changes {ident}, released in "
-                            f"{fixed[ident][0]}: withdraw it and add a new "
-                            f"requirement with a new ID")
+            found = read(git("show", f"{args.base}:{name}"),
+                         f"{args.base}:{name}", warnings)
+            if found is None:
+                unread.append(name)
+            base.update({i: (name, entry) for i, entry in (found or {}).items()})
+        if unread:  # this PR may repair it: compare with the last release
+            base = {i: (unread[0], entry) for i, (_, entry) in fixed.items()} | base
+        for ident, (name, before) in base.items():
+            now = reqs.get(ident)
+            if now is None and ident not in fixed:
+                dropped.append(ident)
+            elif now is None:
+                deleted.append(ident)
+                held.setdefault((name, "deleting"), []).append(ident)
+            elif not requirements.same(before, now[1]):
+                changed.append(ident)
+                # Restoring the released text is not a change to it.
+                if ident in fixed and altered(before, now[1]) and (
+                        altered(fixed[ident][1], now[1])
+                        or "withdrawn" in before
+                        and "withdrawn" not in now[1]):
+                    held.setdefault((name, "changing"), []).append(ident)
+                    warnings.append(
+                        f"the PR changes {ident}, released in "
+                        f"{fixed[ident][0]}: withdraw it and add a new "
+                        f"requirement with a new ID")
         touched = changed + dropped + deleted
         if touched and event and not re.search(r"(?im)^\s*Impact:\s*\S", body):
             errors.append(f"the PR changes or deletes "

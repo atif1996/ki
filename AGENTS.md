@@ -53,7 +53,7 @@ python tools/pr_check.py --base origin/main                             # before
   Both need Python 3.11 or later; set `PYTHON` to choose one.
 - **A requirement is fixed once a full release contains it** (tag `vX.Y.Z`; a release candidate
   does not count). Until then, edit or delete it in place. After that, withdraw it: add
-  `withdrawn = "replaced by REQ-..."`, keep its ID and title, delete the rest, and add a new
+  `withdrawn = "replaced by REQ-..."`, delete its `requirement` text and keep the rest, and add a new
   one with a new ID. Never use an ID again, even a deleted one's. Either way, add an `Impact:`
   line to the PR description saying which tests, issues, requirements and products the change
   affects.

@@ -26,7 +26,7 @@ withdrawn = "replaced by REQ-KIROUTE-005"
 ```
 
 A requirement can be edited or deleted until a full release (`vX.Y.Z`) contains it. After that it is only withdrawn:
-its ID and title stay, and its text is deleted.
+add `withdrawn`, delete only the `requirement` text, and keep the rest.
 
 - `test` or `benchmark`: Catch2 tests tagged with the ID, for example `[REQ-KIROUTE-003]`.
 - `manual`: a procedure in `docs/verification/`.
