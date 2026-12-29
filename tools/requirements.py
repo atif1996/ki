@@ -3,10 +3,13 @@
   python tools/requirements.py            check, then write the Markdown (make genreq)
   python tools/requirements.py --check    check only, write nothing (make checkreq)
   python tools/requirements.py --convert  make the TOML from existing Markdown, once
+  python tools/requirements.py --install-hook  run .githooks/pre-commit at each
+                                          commit in this clone (make hooks)
 
 docs/requirements/<area>.toml is what people edit. <area>.md next to it is
 generated, for reading, and is committed with it: the other tools read it. A
-folder without TOML files has not been converted, and there is nothing to check.
+folder whose Markdown was not generated, and that has no TOML files, has not been
+converted, and there is nothing to check.
 
   title = "Serving requirements (AREA)"
   intro = "What this area covers."          # optional
@@ -46,6 +49,7 @@ Needs Python 3.11 or later.
 import argparse
 import json
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -67,10 +71,18 @@ MISREAD = ("holds text that would read as a heading or a field in the "
            "Markdown")
 
 
-def misread(text):
-    """Whether the Markdown's readers would take part of text, which is not a
-    field or an entry, for one: they go by headings and field labels."""
-    return bool(re.search(r"(?m)^[ \t]*#{1,3}[ \t]", text) or FIELD.search(text))
+# What make hooks installs. The hook itself stays in the repo, so an update
+# reaches every clone, and a branch without it is not checked.
+RUN_HOOK = "[ ! -f .githooks/pre-commit ] || sh .githooks/pre-commit || exit 1"
+LAUNCHER = f"#!/bin/sh\n# Installed by: make hooks\n{RUN_HOOK}\n"
+
+
+def misread(text, entry=False, before=""):
+    """Whether the Markdown's readers would take part of text for a heading or,
+    in an entry, for a field. before: what the text is written after."""
+    text = before + text.strip()  # as markdown() writes it
+    return bool(re.search(r"(?m)^#{1,3} ", text) or (
+        entry and re.search(FIELD.pattern, text, re.I)))
 
 
 def check_entry(ident, entry):
@@ -111,7 +123,8 @@ def check_entry(ident, entry):
         if re.search(r"\n[ \t]*\n", entry.get(name, "").strip()):
             found.append(f"{ident}: {name} must be one paragraph")
     return found + [f"{ident}: {name} {MISREAD}" for name in TEXTS
-                    if misread(entry.get(name, ""))]
+                    if misread(entry.get(name, ""), True,
+                               "" if name == "requirement" else "- ")]
 
 
 def parse(path):
@@ -137,9 +150,10 @@ def load(path):
         sections = {}
     else:
         errors += [f"section '{name}' {MISREAD}" for name, text
-                   in sections.items() if misread(name) or misread(text)]
+                   in sections.items() if misread(name, before="- ") or misread(text)]
     errors += [f"{name} {MISREAD}" for name in ("title", "intro")
-               if misread(str(data.get(name, "")))]
+               if misread(str(data.get(name, "")),
+                          before="- " if name == "title" else "")]
     entries = {i: e for i, e in data.items() if i not in HEAD}
     for ident, entry in entries.items():
         errors += check_entry(ident, entry)
@@ -380,6 +394,33 @@ def written(folder):
                   if p.name != "README.md" and not p.name.startswith("._"))
 
 
+def install_hook():
+    """Makes git run .githooks/pre-commit in this clone. git's own setting,
+    core.hooksPath, would also run any other hook that a branch adds there."""
+    git = lambda *args: subprocess.run(["git", *args], capture_output=True,
+                                       text=True).stdout.strip()
+    if git("config", "--local", "core.hooksPath") == ".githooks":
+        git("config", "--local", "--unset", "core.hooksPath")
+    elsewhere = git("config", "core.hooksPath")
+    hook = Path(git("rev-parse", "--git-common-dir") or ".git") / "hooks/pre-commit"
+    if elsewhere:
+        hook = Path(elsewhere) / "pre-commit"
+    old = hook.read_text(encoding="utf-8", errors="replace") if hook.exists() else ""
+    if RUN_HOOK in old.splitlines():
+        print(f"{hook} already runs .githooks/pre-commit")
+        return 0
+    ours = Path(".githooks/pre-commit").read_text(encoding="utf-8")
+    if elsewhere or old not in ("", ours):
+        print(f"error: {hook} is yours, so it is not changed: add this line to "
+              f"it\n{RUN_HOOK}")
+        return 1
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text(LAUNCHER, encoding="utf-8", newline="\n")
+    hook.chmod(0o755)
+    print(f"installed {hook}")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -388,10 +429,14 @@ def main():
                       help="write nothing; fail if a Markdown file is out of date")
     what.add_argument("--convert", action="store_true",
                       help="make the TOML from Markdown that has none yet")
+    what.add_argument("--install-hook", action="store_true",
+                      help="check at each commit in this clone")
     parser.add_argument("--docs", type=Path, default=Path("docs"),
                         help="the folder that holds requirements/ and "
                              "process/hazards.toml; default: docs")
     args = parser.parse_args()
+    if args.install_hook:
+        return install_hook()
     folder = args.docs / "requirements"
     hazards = args.docs / "process/hazards.toml"
     errors, seen, output = [], {}, {}
@@ -433,7 +478,7 @@ def main():
                    f"--convert if the Markdown was never generated"
                    for p in [*written(folder), hazards.with_suffix(".md")]
                    if p.exists() and not p.with_suffix(".toml").exists()
-                   and (sources or p.read_text(encoding="utf-8")
+                   and (sources or p.read_text(encoding="utf-8", errors="replace")
                         .startswith(GENERATED))]
     if not errors:
         for path, text in output.items():

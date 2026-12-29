@@ -17,15 +17,6 @@ genreq:
 checkreq:
 	$(PYTHON) tools/requirements.py --check
 
-# Install the pre-commit hook in this clone. Once per clone, and again when it changes.
-# It is a copy: with core.hooksPath set to .githooks, any branch checked out could add hooks.
+# Run .githooks/pre-commit at each commit in this clone. Once per clone.
 hooks:
-	@if [ "$$(git config --local core.hooksPath)" = .githooks ]; then \
-	    git config --local --unset core.hooksPath; fi
-	@if git config core.hooksPath; then \
-	    echo "core.hooksPath is set to the folder above, so git would not run this hook" >&2; exit 1; fi
-	@hook="$$(git rev-parse --git-common-dir)/hooks/pre-commit"; \
-	if [ -e "$$hook" ] && ! grep -q 'Turn it on with: make hooks' "$$hook"; then \
-	    echo "$$hook exists and is not this one: add .githooks/pre-commit to it" >&2; exit 1; fi; \
-	mkdir -p "$$(dirname "$$hook")" && cp .githooks/pre-commit "$$hook" && chmod +x "$$hook" && \
-	echo "installed $$hook"
+	$(PYTHON) tools/requirements.py --install-hook
