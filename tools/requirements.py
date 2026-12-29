@@ -90,15 +90,21 @@ def read(text, name, pattern=REQ):
     """ID -> the fields of each requirement in a file's text, by their TOML
     names and as text, whichever format name says it is in; and "markdown",
     how it is shown. Raises ValueError if it is not TOML."""
+    return dict(every(text, name, pattern))
+
+
+def every(text, name, pattern=REQ):
+    """As read(), but a list, which holds each entry of an ID that a Markdown
+    file repeats."""
     if not str(name).endswith(".toml"):
-        return dict(read_markdown(text, pattern))
-    found = {}
+        return list(read_markdown(text, pattern))
+    found = []
     for ident, entry in tomllib.loads(text).items():
         if re.fullmatch(pattern, ident) and isinstance(entry, dict):
             values = {k: ", ".join(map(str, v)) if isinstance(v, list)
                       else str(v).strip() for k, v in entry.items()}
-            found[ident] = {k: v for k, v in values.items() if v}
-            found[ident]["markdown"] = block(ident, found[ident])
+            fields = {k: v for k, v in values.items() if v}
+            found.append((ident, {**fields, "markdown": block(ident, fields)}))
     return found
 
 
@@ -174,7 +180,7 @@ def prose(text, name):
 def reservations(text, name):
     """ID -> its table row, for the IDs that a file reserves for another repo.
     In TOML the table goes in intro or in a text under [sections]."""
-    return {m[1]: m[0] for m in re.finditer(rf"(?m)^\|\s*({REQ})\s*\|.*",
+    return {m[1]: m[0].strip() for m in re.finditer(rf"(?m)^\|\s*({REQ})\s*\|.*",
                                             prose(text, name))}
 
 
@@ -530,15 +536,22 @@ def install_hook():
     its own. Anyone else adds the line themselves. git's setting for this,
     core.hooksPath, would also run any other hook that a branch adds there."""
     git = lambda *args: subprocess.run(["git", *args], capture_output=True,
-                                       text=True).stdout.strip()
-    folder = git("rev-parse", "--git-path", "hooks")  # as git itself reads it
-    if not folder:
-        print("error: this is not a git repository, or git is not installed")
+                                       encoding="utf-8").stdout.strip()
+    ours = Path(".githooks/pre-commit")
+    if not ours.is_file():
+        print(f"error: there is no {ours.as_posix()} here to run")
         return 1
-    hook, ours = Path(folder) / "pre-commit", Path(".githooks/pre-commit")
-    if hook.exists() and (ours.exists() and hook.samefile(ours) or RUN_HOOK in
-                          hook.read_text(encoding="utf-8", errors="replace")
-                          .splitlines()):
+    try:
+        folder = git("rev-parse", "--git-path", "hooks")  # as git reads it
+    except FileNotFoundError:
+        print("error: git is not installed, or not on the PATH")
+        return 1
+    if not folder:
+        print("error: this is not a git repository")
+        return 1
+    hook = Path(folder) / "pre-commit"
+    if hook.exists() and (hook.samefile(ours) or RUN_HOOK in hook.read_text(
+            encoding="utf-8", errors="replace").splitlines()):
         print(f"git already runs {ours}")
         return 0
     if hook.exists() or hook.is_symlink():

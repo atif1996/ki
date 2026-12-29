@@ -67,9 +67,10 @@ def altered(old, new):
 
 
 def read(text, name, messages):
-    """The requirements in a file's text, or None and a message."""
+    """Each requirement in a file's text, as (ID, entry), or None and a
+    message."""
     try:
-        return requirements.read(text or "", name)
+        return requirements.every(text or "", name)
     except ValueError as error:
         messages.append(f"{name} cannot be read: {error}")
         return None
@@ -97,17 +98,19 @@ def requirement_files(ref):
 
 def released(messages):
     """Requirement ID -> the first full release that contains it, and its entry
-    in the last one. Read from the tags in this clone: CI fetches them all, a
-    developer runs git fetch --tags."""
-    found = {}
+    in the last one that does; and what the last release holds, as (file, ID,
+    entry). Read from the tags in this clone: CI fetches them all, a developer
+    runs git fetch --tags."""
+    found, last = {}, []
     tags = [t for t in (git("tag", "--list", "v*") or "").splitlines()
             if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
     for tag in sorted(tags, key=lambda t: [int(n) for n in t[1:].split(".")]):
-        for name in requirement_files(tag):
-            for ident, entry in (read(git("show", f"{tag}:{name}"),
-                                      f"{tag}:{name}", messages) or {}).items():
-                found[ident] = (found.get(ident, (tag,))[0], entry)
-    return found
+        last = [(name, ident, entry) for name in sorted(requirement_files(tag))
+                for ident, entry in read(git("show", f"{tag}:{name}"),
+                                         f"{tag}:{name}", messages) or ()]
+        for _, ident, entry in last:
+            found[ident] = (found.get(ident, (tag,))[0], entry)
+    return found, last
 
 
 def covers(pattern, path):
@@ -195,8 +198,9 @@ def main():
         errors += [f"{ident} is defined twice in {path.as_posix()}"
                    for ident in requirements.repeated(text, path)]
         errors += [f"{ident} is defined in both {reqs[ident][0].as_posix()} and "
-                   f"{path.as_posix()}" for ident in found if ident in reqs]
-        reqs.update({i: (path, entry) for i, entry in found.items()})
+                   f"{path.as_posix()}" for ident in dict(found)
+                   if ident in reqs]
+        reqs.update({i: (path, entry) for i, entry in found})
         reserved |= requirements.reservations(text, path).keys()
     areas = {i.rsplit("-", 1)[0] for i in reqs}
 
@@ -248,39 +252,44 @@ def main():
 
     warnings = []
     if args.base:
-        changed, deleted = [], []
-        held = {}  # (file, changing or deleting) -> released IDs
-        dropped = []  # deleted, and never released
-        fixed = released(warnings)
-        base, unread = {}, []  # ID -> its file and entry in the base branch
+        changed, deleted = {}, {}  # IDs, in order
+        held, stated = {}, {}  # (file, changing or deleting) -> released IDs
+        dropped = {}  # deleted, and never released
+        fixed, last = released(warnings)
+        base, unread = [], []  # each (file, ID, entry): an ID may be repeated
         for name in sorted(requirement_files(args.base)):
             found = read(git("show", f"{args.base}:{name}"),
                          f"{args.base}:{name}", warnings)
             if found is None:
                 unread.append(name)
-            base.update({i: (name, entry) for i, entry in (found or {}).items()})
+            base += [(name, ident, entry) for ident, entry in found or ()]
         if unread:  # this PR may repair it: compare with the last release
-            base = {i: (unread[0], entry) for i, (_, entry) in fixed.items()} | base
-        for ident, (name, before) in base.items():
+            known = {ident for _, ident, _ in base}
+            base += [entry for entry in last if entry[1] not in known]
+            warnings.append(f"the PR is compared with the last release in place "
+                            f"of {', '.join(unread)}: a person must check that it "
+                            f"keeps what was withdrawn or added there since")
+        for name, ident, before in base:
             now = reqs.get(ident)
             if now is None and ident not in fixed:
-                dropped.append(ident)
+                dropped[ident] = True
             elif now is None:
-                deleted.append(ident)
-                held.setdefault((name, "deleting"), []).append(ident)
+                deleted[ident] = True
+                held.setdefault((name, "deleting"), set()).add(ident)
             elif not requirements.same(before, now[1]):
-                changed.append(ident)
+                changed[ident] = True
                 # Restoring the released text is not a change to it.
                 if ident in fixed and altered(before, now[1]) and (
                         altered(fixed[ident][1], now[1])
                         or "withdrawn" in before
                         and "withdrawn" not in now[1]):
-                    held.setdefault((name, "changing"), []).append(ident)
-                    warnings.append(
+                    held.setdefault((name, "changing"), set()).add(ident)
+                    stated[ident] = (
                         f"the PR changes {ident}, released in "
                         f"{fixed[ident][0]}: withdraw it and add a new "
                         f"requirement with a new ID")
-        touched = changed + dropped + deleted
+        warnings += stated.values()
+        touched = [*changed, *dropped, *deleted]
         if touched and event and not re.search(r"(?im)^\s*Impact:\s*\S", body):
             errors.append(f"the PR changes or deletes "
                           f"{', '.join(touched)}: add an "
