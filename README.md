@@ -336,6 +336,8 @@ public headers under `<prefix>/include/ki/`.
 - `tests/fuzz` holds the fuzzers of what clients send, built with `-DKI_BUILD_FUZZERS=ON` and Clang.
 - `tests/consumer` is a separate project built against the installed package; `conan create` runs it.
 - `ki/detail/` holds private headers and sources, which are not installed.
+- `docs/requirements/` and `docs/process/hazards.toml` hold the requirements and hazards. Edit the TOML and run
+  `make genreq`, which checks it and generates the Markdown next to it.
 
 For release builds, `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON` lets the linker inline across source files
 and across ki's static libraries.

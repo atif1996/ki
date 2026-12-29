@@ -11,8 +11,8 @@ design, the phases and the decisions; ADRs are in [docs/adr/](docs/adr/).
 - Unit tests sit next to the code as `*.test.cpp`; `tests/conformance` holds the ported chi and Go router
   suites, `tests/integration` cross-library tests, `tests/consumer` a project built against the installed
   package.
-- `docs/requirements/` requirements (format in its `README.md`), `docs/adr/` decisions,
-  `docs/process/hazards.md` hazards.
+- `docs/requirements/*.toml` requirements (format in its `README.md`), `docs/process/hazards.toml` hazards; the
+  Markdown next to them is generated. `docs/adr/` decisions.
 
 ## Commands
 
@@ -21,6 +21,8 @@ conan build . -s compiler.cppstd=23 -o "&:shared=True" --build=missing   # confi
 ctest --preset conan-release -R <regex>                                 # one test, after conan install
 python3 scripts/ci_checks.py policy                                    # also: versions, deps, consumers
 git ls-files '*.cpp' '*.cppm' '*.hpp' | xargs clang-format --dry-run --Werror
+make genreq                                                            # after editing requirements or hazards
+make hooks                                                             # once per clone: check them at each commit
 python tools/pr_check.py --base origin/main                             # before asking for review
 ```
 
@@ -44,9 +46,13 @@ python tools/pr_check.py --base origin/main                             # before
   `docs/requirements/`, written in the same PR as the code, unless the owner
   asks for it first. Never change behavior without one.
 <!-- process rules: start. The same in every repo; do not edit here. -->
+- **Requirements and hazards are TOML.** Edit `docs/requirements/<area>.toml` and
+  `docs/process/hazards.toml`, never the Markdown next to them: `make genreq` checks the TOML
+  and writes it. Commit both files. The `process` check fails if the TOML is wrong or the
+  Markdown is out of date. Run `make hooks` once per clone to catch that at the commit.
 - **A requirement is fixed once a full release contains it** (tag `vX.Y.Z`; a release candidate
   does not count). Until then, edit or delete it in place. After that, withdraw it: add
-  `**Withdrawn:** replaced by REQ-...`, keep its ID and title, delete its text, and add a new
+  `withdrawn = "replaced by REQ-..."`, keep its ID and title, delete the rest, and add a new
   one with a new ID. Never use an ID again, even a deleted one's. Either way, add an `Impact:`
   line to the PR description saying which tests, issues, requirements and products the change
   affects.
@@ -60,14 +66,14 @@ python tools/pr_check.py --base origin/main                             # before
     If the behavior or its limits change, withdraw the requirement and add a new one.
   - **If the check blocks you:** withdraw and replace. If you think an exception fits, ask the
     owner, and add the line only when they agree. Never change the check to get past it.
-  - Not blocked: withdrawing, and the fields: the verification method, the notes, and the
-    `Derived from:` and `Allocated to:` links. A field ends at a blank line.
+  - Not blocked: withdrawing, and changing `verification`, `notes`, `derived_from` or
+    `allocated_to`.
 <!-- process rules: end -->
-- Every requirement has a `**Verification:**` method:
+- Every requirement has a `verification` method:
   - `test` or `benchmark`: Catch2 tests tagged with the ID, for example `[REQ-KIROUTE-003]`.
   - `manual`: a procedure in `docs/verification/`.
   - `inspection` or `analysis`: say in the PR what a person must check.
-- If the change could cause or change a hazard, update `docs/process/hazards.md` in the
+- If the change could cause or change a hazard, update `docs/process/hazards.toml` in the
   same PR.
 - A spike answers a question in its issue; its code stays on a branch.
 - PR titles and commit subjects are Conventional Commits: `<type>(<scope>): <summary>`,

@@ -1,3 +1,6 @@
+<!-- Generated from serve.toml. Do not edit: change that file, then run
+     python tools/requirements.py (make genreq). -->
+
 # Serving requirements (KISERVE)
 
 Accepting connections, HTTP/1.1 on them, limits on what clients can use, cancellation, files, and blocking work.

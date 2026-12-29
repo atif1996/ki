@@ -38,7 +38,8 @@ Released requirement exception: REQ-XXX-NNN, the reason. -->
 
 - [ ] Every behavior change has a requirement, in this PR or already merged
 - [ ] Review by a person or agent
-- [ ] Every requirement has a `Verification:` method, and tests are tagged with the IDs they verify
+- [ ] Requirements and hazards are changed in the TOML, and `make genreq` has been run
+- [ ] Every requirement has a `verification` method, and tests are tagged with the IDs they verify
 - [ ] A manual test procedure is written or updated in `docs/verification/`, if one is needed
 - [ ] Hazards or the risk register are updated if this could cause or change a hazard
 - [ ] An ADR is written or updated if this makes or changes a decision
