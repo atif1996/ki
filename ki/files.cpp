@@ -2,6 +2,7 @@
 
 #include <ki/detail/byte_range.hpp>
 #include <ki/detail/http_date.hpp>
+#include <ki/detail/regular_file.hpp>
 #include <ki/detail/run_on.hpp>
 #include <ki/detail/strings.hpp>
 #include <ki/detail/tree.hpp>
@@ -14,7 +15,6 @@
 #include <array>
 #include <chrono>
 #include <format>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -71,62 +71,25 @@ std::optional<ContentType> type_of(const fs::path& path) {
 
 Error not_found() { return {.status = Status::not_found, .message = "404 page not found"}; }
 
-// Version is what tells one state of a file from another.
-struct Version {
-    std::uint64_t size = 0;
-    fs::file_time_type modified{};
-    bool operator==(const Version&) const = default;
-};
-
-std::optional<Version> version_of(const fs::path& path) {
-    std::error_code error;
-    if (!fs::is_regular_file(path, error)) {
-        return std::nullopt;
-    }
-    Version version{.size = fs::file_size(path, error)};
-    if (!error) {
-        version.modified = fs::last_write_time(path, error);
-    }
-    return error ? std::nullopt : std::optional{version};
-}
-
-std::chrono::sys_seconds to_time(fs::file_time_type time) {
-#if defined(_MSC_VER)
-    // Not clock_cast: it needs the time zone database, which Windows before version 1903 does not have.
-    constexpr std::chrono::seconds from_1601_to_1970{11'644'473'600};
-    return std::chrono::floor<std::chrono::seconds>(
-        std::chrono::sys_time<fs::file_time_type::duration>{time.time_since_epoch() - from_1601_to_1970});
-#else
-    return std::chrono::floor<std::chrono::seconds>(fs::file_time_type::clock::to_sys(time));
-#endif
-}
-
 struct OpenFile {
     fs::path path{};
-    Version version{};
-    std::ifstream stream{};
+    detail::RegularFile file;
+    detail::FileVersion version{};
     std::vector<char> part{};
 };
 using File = std::shared_ptr<OpenFile>;
 
-File open(const fs::path& path) {
-    // The version is read first: a file replaced in between is then found to have changed at the end.
-    const auto version = version_of(path);
-    if (!version) {
-        return {};
-    }
-    auto file = std::make_shared<OpenFile>(OpenFile{.path = path, .version = *version});
-    file->stream.open(path, std::ios::binary);
-    return file->stream ? file : File{};
+File to_send(const fs::path& path, std::optional<detail::RegularFile> file) {
+    const auto version = file ? file->version() : std::nullopt;
+    return version ? std::make_shared<OpenFile>(OpenFile{.path = path, .file = std::move(*file), .version = *version})
+                   : File{};
 }
 
-// read_part fills file.part with its next size bytes, and is false if they are not there or, for the last part, if
-// the file is no longer the one that was opened.
-bool read_part(OpenFile& file, std::size_t size, bool last) {
+// read_part fills file.part with size bytes from offset on, and is false if they are not there or, for the last part,
+// if the file has changed since it was opened.
+bool read_part(OpenFile& file, std::uint64_t offset, std::size_t size, bool last) {
     file.part.resize(size);
-    file.stream.read(file.part.data(), static_cast<std::streamsize>(size));
-    return file.stream.gcount() == static_cast<std::streamsize>(size) &&
-           (!last || version_of(file.path) == file.version);
+    return file.file.read(offset, file.part) && (!last || file.file.version() == file.version);
 }
 
 // matches_etag is whether an If-None-Match value names etag, comparing weakly as RFC 9110 has it.
@@ -164,9 +127,9 @@ detail::ByteRange range_of(const Request& req, std::uint64_t size, std::string_v
 asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_io_executor executor,
                              const FileOptions& options, ContentType type) {
     const auto& version = file->version;
-    const auto time = to_time(version.modified);
-    const auto modified = detail::http_date(time);
-    const auto etag = std::format("\"{:x}-{:x}\"", version.modified.time_since_epoch().count(), version.size);
+    const auto modified = detail::http_date(version.modified);
+    const auto etag = std::format("\"{:x}-{:x}-{:x}\"", version.modified.time_since_epoch().count(),
+                                  version.nanoseconds, version.size);
 
     Result set{};
     auto headers = res.headers();
@@ -187,7 +150,7 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
         header("Cache-Control", options.cache_control);
     }
     const bool reading = req.method() == "GET" || req.method() == "HEAD";
-    if (reading && is_current(req, etag, time)) {
+    if (reading && is_current(req, etag, version.modified)) {
         co_return start(Status::not_modified);
     }
 
@@ -199,12 +162,12 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
     }
     const bool partial = range.kind == detail::ByteRange::Kind::part;
     auto left = partial ? range.length : version.size;
+    auto offset = partial ? range.first : 0;
     header("X-Content-Type-Options", "nosniff");
     header("Accept-Ranges", "bytes");
     header("Content-Length", std::to_string(left));
     if (partial) {
         header("Content-Range", std::format("bytes {}-{}/{}", range.first, range.first + left - 1, version.size));
-        file->stream.seekg(static_cast<std::streamoff>(range.first));
     }
     const auto status = partial ? Status::partial_content : Status::ok;
     if (set) {
@@ -221,8 +184,9 @@ asio::awaitable<Result> send(Request& req, Response& res, File file, asio::any_i
     while (left > 0) {
         const auto size = static_cast<std::size_t>(std::min<std::uint64_t>(left, part_size));
         left -= size;
-        const auto read =
-            co_await detail::run_on(executor, [file, size, last = left == 0] { return read_part(*file, size, last); });
+        const auto read = co_await detail::run_on(
+            executor, [file, offset, size, last = left == 0] { return read_part(*file, offset, size, last); });
+        offset += size;
         if (!read) {
             co_return std::unexpected(Error{.message = "a file changed or could not be read while it was sent",
                                             .cause = std::make_error_code(std::errc::io_error)});
@@ -292,6 +256,10 @@ Found find(const fs::path& folder, const fs::path& relative, bool names_folder, 
     if (error) {
         return {};
     }
+    // The path below root is opened without following links, so one put there after this check leads nowhere.
+    const auto open = [&](const fs::path& real) {
+        return to_send(real, detail::RegularFile::open_below(root, real.lexically_relative(root)));
+    };
     const auto resolve = [&](const fs::path& path) -> std::optional<fs::path> {
         auto real = fs::canonical(path, error);
         if (error || !is_within(real, root)) {
@@ -319,7 +287,7 @@ Found find(const fs::path& folder, const fs::path& relative, bool names_folder, 
 
 asio::awaitable<Result> send_file(Request& req, Response& res, std::filesystem::path path,
                                   asio::any_io_executor executor, FileOptions options) {
-    auto file = co_await detail::run_on(executor, [&path] { return open(path); });
+    auto file = co_await detail::run_on(executor, [&path] { return to_send(path, detail::RegularFile::open(path)); });
     if (!file) {
         co_return std::unexpected(not_found());
     }
