@@ -224,6 +224,27 @@ TEST_CASE("a link does not send a hidden file", "[REQ-KISERVE-038]") {
     REQUIRE(site.get("/some/.notes").body == "0123456789");
 }
 
+TEST_CASE("a Kubernetes volume is served from its ..data folder", "[REQ-KISERVE-038]") {
+    Site site;
+    const auto mount = site.folder.path / "mount";
+    site.folder.write("mount/..2026_01/app.js", "old");
+    site.folder.write("mount/..2026_02/app.js", "new");
+    std::error_code error;
+    fs::create_directory_symlink("..2026_01", mount / "..data", error);
+    if (error) {
+        SKIP("this system does not let the test create links");
+    }
+    fs::create_symlink("..data/app.js", mount / "app.js");
+    site.router.subtree("/mount/", ki::serve_files(mount, site.pool.get_executor()));
+    site.router.subtree("/data/", ki::serve_files(mount / "..data", site.pool.get_executor()));
+    REQUIRE(site.status("/mount/app.js") == Status::not_found);
+    REQUIRE(site.get("/data/app.js").body == "old");
+    // An update points ..data at a new folder.
+    fs::remove(mount / "..data");
+    fs::create_directory_symlink("..2026_02", mount / "..data");
+    REQUIRE(site.get("/data/app.js").body == "new");
+}
+
 TEST_CASE("only GET and HEAD reach files", "[REQ-KISERVE-025]") {
     Site site;
     const auto out = site.get("/files/notes.TXT", {}, "DELETE");

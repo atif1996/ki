@@ -21,7 +21,8 @@ struct FileOptions {
     // its copy before asking again.
     std::string cache_control{};
     // allow_hidden names the files and folders starting with a dot that serve_files may send, for example
-    // {".well-known"}. An allowed folder's own hidden files must be named too. send_file ignores it.
+    // {".well-known"}. Each is one name, without a slash. An allowed folder's own hidden files must be named too.
+    // send_file ignores it.
     std::vector<std::filesystem::path> allow_hidden{};
 };
 
@@ -45,6 +46,9 @@ KI_EXPORT asio::awaitable<Result> send_file(Request& req, Response& res, std::fi
 // dot, such as ".env" or ".git", is not found unless FileOptions::allow_hidden has it, and nor is a link to one. Every
 // other file is sent, so keep secrets elsewhere. These checks and opening the file are separate steps, so do not serve
 // a folder in which someone you do not trust can create links.
+//
+// Kubernetes mounts a ConfigMap or Secret as links through a hidden folder, "..data". Serve that folder,
+// "<mount>/..data", because no file is found through the mount itself.
 [[nodiscard]] KI_EXPORT Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor,
                                             FileOptions options = {});
 
