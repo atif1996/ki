@@ -15,12 +15,16 @@ jobs:
   build:
     name: ${{ matrix.config.name }} (${{ matrix.linkage }})
     runs-on: ${{ matrix.config.os }}
+    permissions:
+      contents: read
+      actions: read  # to find main's coverage
+      pull-requests: write  # to comment with the coverage
     strategy:
       fail-fast: false
       matrix:
         config:
           - { name: linux-gcc-15, os: ubuntu-26.04, cc: gcc-15, cxx: g++-15, apt: g++-15 }
-          - { name: linux-clang-21, os: ubuntu-26.04, cc: clang-21, cxx: clang++-21, apt: clang-21 }
+          - { name: linux-clang-21, os: ubuntu-26.04, cc: clang-21, cxx: clang++-21, apt: "clang-21 libclang-rt-21-dev llvm-21" }
           - { name: macos, os: macos-26, xcode: "26.6" }
           - { name: windows-msvc, os: windows-2025 }
         linkage: [static, shared]
@@ -34,8 +38,13 @@ jobs:
         shell: bash
     env:
       SHARED: ${{ matrix.linkage == 'shared' && 'True' || 'False' }}
+      # One job also measures how much of ki the tests run. Its library is shared, so that code no test links counts as
+      # not run. The package step below tests ki again without the coverage flags.
+      COVERAGE: ${{ matrix.config.name == 'linux-clang-21' && matrix.linkage == 'shared' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # keeps the token that can write to pull requests from what the build runs
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -59,7 +68,59 @@ jobs:
           fi
           cat "$(conan profile path default)"
       - name: Build and test
-        run: conan build . -s compiler.cppstd=23 -o "&:shared=$SHARED" -c user.project:werror=True --build=missing
+        env:
+          LLVM_PROFILE_FILE: ${{ github.workspace }}/build/profiles/%4m.profraw  # used only with the coverage flags
+        run: |
+          flags=()
+          if [ "$COVERAGE" = true ]; then
+            flags=(-c '&:tools.build:cxxflags=["-fprofile-instr-generate", "-fcoverage-mapping"]'
+                   -c '&:tools.build:exelinkflags=["-fprofile-instr-generate"]'
+                   -c '&:tools.build:sharedlinkflags=["-fprofile-instr-generate"]')
+          fi
+          conan build . -s compiler.cppstd=23 -o "&:shared=$SHARED" -c user.project:werror=True --build=missing \
+            "${flags[@]}"
+      - name: Measure coverage
+        if: env.COVERAGE == 'true'
+        run: |
+          mkdir coverage
+          python scripts/coverage.py measure --build build/Release --profiles build/profiles --output coverage/coverage.json
+          python scripts/coverage.py badge --current coverage/coverage.json --output coverage/badge.json
+      - name: Find main's coverage
+        if: env.COVERAGE == 'true' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A fork can have a branch called main too, so the artifact must come from this repository's.
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-main&per_page=100" --jq \
+            '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main"
+              and .workflow_run.head_repository_id == .workflow_run.repository_id)] | max_by(.created_at) | .id // empty')
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > main.zip
+            unzip -q main.zip coverage.json -d main
+          fi
+      - name: Compare coverage with main
+        if: env.COVERAGE == 'true' && github.event_name == 'pull_request'
+        run: |
+          python scripts/coverage.py report --current coverage/coverage.json --baseline main/coverage.json \
+            --output coverage/coverage.md
+          cat coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the coverage
+        if: env.COVERAGE == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.ref == 'refs/heads/main' && 'coverage-main' || 'coverage' }}
+          path: coverage/
+      # Pull requests from forks and Dependabot get a read-only token; their coverage is in the run's summary.
+      - name: Comment with the coverage
+        if: >-
+          env.COVERAGE == 'true' && github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true  # the comment only informs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh pr comment ${{ github.event.pull_request.number }} --repo "$GITHUB_REPOSITORY"
+          --edit-last --create-if-none --body-file coverage/coverage.md
       - name: Package and build the consumer project
         run: conan create . -s compiler.cppstd=23 -o "&:shared=$SHARED" --build=missing
       - name: Plain CMake consumers
@@ -198,7 +259,34 @@ jobs:
           cmake --build --preset vcpkg-release
           ctest --preset vcpkg-release
 
-  # Branch protection requires this one check by its job name. Every other job belongs in needs.
+  # The README's coverage badge reads badge.json from the badges branch, which holds only that file and one commit. A
+  # job of its own, so that nothing the build runs can write to the repository.
+  coverage-badge:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-main
+          path: coverage
+      - name: Publish the badge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q -b badges badges
+          cp coverage/badge.json badges/
+          cd badges
+          git add badge.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Coverage of $GITHUB_SHA"
+          git -c credential.helper='!gh auth git-credential' push -q --force \
+            "https://github.com/$GITHUB_REPOSITORY.git" badges
+
+  # Branch protection requires this one check by its job name. Every other job belongs in needs, except coverage-badge,
+  # which runs only on main.
   build-and-test:
     if: always()  # a skipped check would count as passed
     needs: [build, modules, sanitizers, threads-and-fuzzing, checks, vcpkg]
