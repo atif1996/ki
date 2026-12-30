@@ -60,12 +60,14 @@ Task wait(Request&, Response&) {
 
 TEST_CASE("a handler sees the address and port of the connected client", "[REQ-KISERVE-039]") {
     TestServer server{[](Request& req, Response& res) -> Task {
-        co_return co_await res.text(std::format("{} {}", req.peer().address().to_string(), req.peer().port()));
+        co_return co_await res.text(std::format("{} {} {}", req.peer().address().to_string(), req.peer().port(),
+                                                req.headers().get("X-Forwarded-For").value_or("none")));
     }};
     Client client{server.endpoint};
     const auto expected = std::format("127.0.0.1 {}", client.socket().local_endpoint().port());
-    REQUIRE(client.request(get("/", "X-Forwarded-For: 192.0.2.1\r\n")).body == expected);
-    REQUIRE(client.request(get("/")).body == expected);
+    REQUIRE(client.request(get("/", "X-Forwarded-For: 1.2.3.4, 192.0.2.1\r\n")).body ==
+            expected + " 1.2.3.4, 192.0.2.1");
+    REQUIRE(client.request(get("/")).body == expected + " none");
 }
 
 TEST_CASE("the access log has the status and size that were sent", "[REQ-KISERVE-041]") {

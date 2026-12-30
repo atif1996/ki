@@ -217,13 +217,51 @@ With a `ki::log::JsonSink`, a record is:
 ```
 
 - **`peer` is the connected client.** Behind a proxy, `req.peer()` and the record give the proxy's address, not the
-  user's. Do not limit or allow users by it there.
+  user's. Do not limit or allow users by it there; see [below](#the-users-address-behind-a-load-balancer).
 - **IDs come from `X-Request-Id`** if the request has a usable one. Unless the proxy sets that header, a client can
   choose its ID.
 - **`status` is 0** if no response was sent, for example because the client stalled. A cancelled request also has
   `cancelled`, which says why.
 - Use a `ki::log::AsyncSink`, so that a slow log does not hold up requests.
 - Requests that ki refuses before any handler runs, such as malformed ones, are not in the log.
+
+### The user's address behind a load balancer
+
+ki passes `X-Forwarded-For` and `X-Forwarded-Proto` to handlers as they were received, as Go does, and does not use them
+itself: a client can send them too. Each proxy adds the address it saw at the end of `X-Forwarded-For`, so count from
+the end. Anything before what your own proxies added may be forged:
+
+```cpp
+// caller returns the user's address when every request comes through this many proxies, each adding the address it saw.
+// Use it only if nothing can reach ki, or a proxy after the first, in another way.
+std::string caller(const ki::Request& req, std::size_t proxies) {
+    std::vector<std::string> addresses;
+    for (const auto header : req.headers().get_all("X-Forwarded-For")) {
+        for (const auto part : std::views::split(header, ',')) {
+            std::string address{part.begin(), part.end()};
+            address.erase(0, address.find_first_not_of(' '));
+            addresses.push_back(std::move(address));
+        }
+    }
+    if (proxies == 0 || addresses.size() < proxies) {
+        return req.peer().address().to_string();  // it did not come through all of them
+    }
+    return addresses[addresses.size() - proxies];
+}
+```
+
+| Setup on AWS | `X-Forwarded-For` at ki | Call |
+|---|---|---|
+| Application Load Balancer | `user` | `caller(req, 1)` |
+| CloudFront, then the load balancer | `user, CloudFront` | `caller(req, 2)` |
+
+- Let ki's security group accept its port only from the load balancer's security group. The load balancer's addresses
+  change, and AWS keeps track of them for this rule.
+- With CloudFront, also make sure that the load balancer can be reached only through your distribution, for example
+  with a [VPC origin](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html).
+  Otherwise, a request sent straight to the load balancer can forge the user's address.
+- Leave the load balancer's `routing.http.xff_header_processing.mode` at `append`, the default, and
+  `routing.http.xff_client_port.enabled` off, so that addresses come without a port.
 
 ## Passing values through a request
 

@@ -273,6 +273,25 @@ ki::Router logged_router(const ki::log::Logger& logger) {
 }
 // --- README access log example ends ---
 
+// --- README forwarded address example begins ---
+// caller returns the user's address when every request comes through this many proxies, each adding the address it saw.
+// Use it only if nothing can reach ki, or a proxy after the first, in another way.
+std::string caller(const ki::Request& req, std::size_t proxies) {
+    std::vector<std::string> addresses;
+    for (const auto header : req.headers().get_all("X-Forwarded-For")) {
+        for (const auto part : std::views::split(header, ',')) {
+            std::string address{part.begin(), part.end()};
+            address.erase(0, address.find_first_not_of(' '));
+            addresses.push_back(std::move(address));
+        }
+    }
+    if (proxies == 0 || addresses.size() < proxies) {
+        return req.peer().address().to_string();  // it did not come through all of them
+    }
+    return addresses[addresses.size() - proxies];
+}
+// --- README forwarded address example ends ---
+
 }  // namespace
 
 TEST_CASE("the README access log example logs a request", "[REQ-KISERVE-041]") {
@@ -286,4 +305,19 @@ TEST_CASE("the README access log example logs a request", "[REQ-KISERVE-041]") {
     REQUIRE(ki::test::Recorder::run(logged_router(logger), request).body == "abc 10.0.0.5");
     REQUIRE(log.contains(R"("method":"GET","path":"/whoami","route":"/whoami","status":200,"bytes":12,)"));
     REQUIRE(log.contains(R"("request_id":"abc","peer":"10.0.0.5"})"));
+}
+
+TEST_CASE("the README finds the user's address behind a load balancer", "[REQ-KISERVE-039]") {
+    const auto caller_of = [](ki::Headers headers, std::size_t proxies) {
+        const auto request =
+            ki::test::make_request("GET", "/", std::move(headers), {}, {asio::ip::make_address("10.0.0.5"), 4000});
+        return caller(request, proxies);
+    };
+    REQUIRE(caller_of({}, 1) == "10.0.0.5");
+    REQUIRE(caller_of({{"X-Forwarded-For", "192.0.2.1"}}, 1) == "192.0.2.1");
+    REQUIRE(caller_of({{"X-Forwarded-For", "1.2.3.4, 192.0.2.1"}}, 1) == "192.0.2.1");
+    REQUIRE(caller_of({{"X-Forwarded-For", "1.2.3.4"}, {"X-Forwarded-For", "5.6.7.8,192.0.2.1"}}, 1) == "192.0.2.1");
+    REQUIRE(caller_of({{"X-Forwarded-For", "192.0.2.1, 198.51.100.9"}}, 2) == "192.0.2.1");
+    REQUIRE(caller_of({{"X-Forwarded-For", "1.2.3.4, 192.0.2.1, 198.51.100.9"}}, 2) == "192.0.2.1");
+    REQUIRE(caller_of({{"X-Forwarded-For", "192.0.2.1"}}, 2) == "10.0.0.5");
 }

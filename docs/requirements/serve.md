@@ -302,7 +302,7 @@ served. A cancelled handler shall not end before work it started has stopped usi
 ### REQ-KISERVE-039 — Address of the connected client
 
 ki shall give a handler the IP address and port of the client that made the connection, whatever the request's headers
-say.
+say. It shall pass on headers that name another address, such as `X-Forwarded-For`, as they were received.
 
 **Verification:** test.
 **Notes:** Behind a proxy this is the proxy's address. The user's address needs proxies the application trusts: issue #36.
