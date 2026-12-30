@@ -14,10 +14,12 @@ re-exports headers cannot be used beside them. Supporting both ways would double
 - **ki is written as modules and has no headers.** Applications write `import std; import ki;`.
 - **`ki.asio` is the only code that includes Asio.** It exports the names ki and its examples use, and `ki` re-exports it.
 - **Private code that needs tests is in modules of its own, `ki.detail.*`,** which are not installed.
-- **ki's libraries are all static or all shared,** so a program holds one copy of Asio. Windows, a
-  development platform, supports only static.
+- **ki's libraries are all static or all shared,** so a program holds one copy of Asio.
+  On Windows, CMake exports every symbol of the DLLs.
 - **Clang 21 is the supported compiler on Linux. GCC 15 is built and tested, but experimental.**
-- **Asio's functions are part of the module, so that they are inlined.** With GCC this is an option, off by default.
+- **Asio's functions are part of the module, so that they are inlined.** With GCC this is an option, off by default. DLLs on
+  Windows compile Asio once instead, because each DLL and program would otherwise have its own copy of Asio's error
+  categories.
 
 ## Alternatives considered
 
@@ -25,7 +27,7 @@ re-exports headers cannot be used beside them. Supporting both ways would double
 |---|---|
 | Headers only | Every file that uses ki compiles Asio again. |
 | Headers, and modules that re-export them | Fails to link with GCC when a program does both. |
-| DLLs on Windows | Every public declaration needs `__declspec(dllexport)`: CMake's automatic export skips modules with a dot in the name. |
+| `__declspec(dllexport)` on every public declaration | CMake exports the DLLs' symbols without it. |
 | Asio's functions compiled apart from the module | Costs about 3% more instructions for each request. |
 
 ## Consequences
