@@ -11,8 +11,17 @@ are the user's address, and `ki::require_https` works.
 | Users connect to ki directly | `ki::DirectClients{}` | |
 | AWS Application Load Balancer, nginx or Caddy | `ki::TrustSender{}` | Only the proxy can reach ki |
 | CloudFront, then an Application Load Balancer | `ki::TrustSender{.proxies = 2}` | Also, only your distribution can reach the load balancer |
-| Others can reach ki too, or requests come by different routes | `ki::TrustedProxies{{"10.0.1.0/24", "10.0.2.0/24"}}` | The ranges hold every proxy, and nobody else |
+| Some requests through CloudFront, others straight to the load balancer | `ki::TrustedProxies{ranges}`, with the load balancer's subnets and CloudFront's ranges; see [below](#when-requests-come-by-different-routes) | Only the load balancer can reach ki |
+| Others can reach ki too | `ki::TrustedProxies{{"10.0.1.0/24", "10.0.2.0/24"}}` | The ranges hold every proxy, and nobody else |
 | AWS Network Load Balancer | `ki::DirectClients{}` | `preserve_client_ip.enabled` is on for the target group. For TCP, it is on by default for instance targets and off for IP targets |
+
+**Count only your own proxies,** those that you run or pay for. You need not know what is on the user's side, such as a
+company proxy or a VPN: the user's address is the one that connected to the first of your proxies.
+
+```
+company proxy  ──►  CloudFront  ──►  load balancer  ──►  ki
+└─ not yours        └─ yours: 1      └─ yours: 2
+```
 
 For example, behind an Application Load Balancer:
 
@@ -42,8 +51,8 @@ Some mistakes give no warning:
 
 | What you see | Cause | Fix |
 |---|---|---|
-| `client` is an address of CloudFront | `proxies` is too low | Count CloudFront too |
-| `client` is empty for every request | `proxies` is too high, or the proxy does not add `X-Forwarded-For` or adds a port to it | Correct the number, or the proxy's settings |
+| `client` is an address of CloudFront | `proxies` is lower than the number of your own proxies | Count CloudFront too |
+| `client` is empty for every request | `proxies` is higher than the number of your own proxies, or the proxy does not add `X-Forwarded-For` or adds a port to it | Correct the number, or the proxy's settings |
 | `client` is whatever a client sends in the header | Clients can reach ki without the proxy, or the proxy does not append | Close the other way in, and set the proxy to append |
 | `require_https` answers 403 to everyone | `client_address` is not set, or the proxy does not send `X-Forwarded-Proto` | Set them |
 
@@ -103,6 +112,33 @@ Two proxies, so ki takes the second address from the end: with `TrustSender{.pro
 `203.0.113.7`. With `TrustedProxies`, ki goes back from the end past every address in the list, so the list must have
 CloudFront's ranges too.
 
+### When requests come by different routes
+
+If some requests come through CloudFront and others straight to the load balancer, no number of proxies is right for
+both, and a wrong one is not safe:
+
+| Request | `X-Forwarded-For` at ki | `.proxies = 1` | `.proxies = 2` |
+|---|---|---|---|
+| Through CloudFront | `203.0.113.7, 198.51.100.9` | CloudFront: wrong | The user |
+| Straight to the load balancer | `203.0.113.7` | The user | Empty |
+| Straight to the load balancer, with a forged header | `1.2.3.4, 203.0.113.7` | The user | **`1.2.3.4`: forged** |
+
+If you do not need the direct route, close it, and use `.proxies = 2`. If you do, list your proxies. ki goes back from
+the end and stops at the first address that is not one of them, which is right for each of these requests:
+
+```cpp
+std::vector<std::string> ranges = cloudfront_ranges();  // from your configuration
+ranges.insert(ranges.end(), {"10.0.1.0/24", "10.0.2.0/24"});  // the load balancer's subnets
+ki::Server server{router, {.client_address = ki::TrustedProxies{std::move(ranges)}}};
+```
+
+AWS publishes CloudFront's ranges in [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json), as the service
+`CLOUDFRONT_ORIGIN_FACING`. They change, so fetch them when you deploy. If one is missing, its users have an address of
+CloudFront as `client`, and ki does not warn.
+
+To see which route a request took, for example to find out whether CloudFront causes a problem, look for `X-Amz-Cf-Id`
+in `req.headers()`: CloudFront adds it. A client can send it too, so use it to investigate, not to decide what to allow.
+
 ### When the user forges the header
 
 The user sends `X-Forwarded-For: 1.2.3.4` to the load balancer, to look like someone else. The load balancer keeps it
@@ -149,7 +185,7 @@ X-Forwarded-For: 10.20.30.40, 203.0.113.7
 - Make sure that the load balancer can be reached only through your distribution, for example with a
   [VPC origin](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html).
   Otherwise, a request sent straight to the load balancer can forge the user's address.
-- If some requests skip CloudFront by design, one number does not fit all of them.
+- If some requests skip CloudFront by design, see [above](#when-requests-come-by-different-routes).
 
 **nginx**
 

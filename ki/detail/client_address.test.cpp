@@ -58,6 +58,17 @@ TEST_CASE("the user is the last address that is not a trusted proxy", "[REQ-KISE
     REQUIRE(by_ranges({"203.0.113.0/24"}, near, {}).empty());
 }
 
+TEST_CASE("a list of proxies fits requests that come by different routes", "[REQ-KISERVE-042]") {
+    const Values proxies{"10.0.1.0/24", "198.51.100.0/24"};
+    REQUIRE(by_ranges(proxies, "10.0.1.23", {"203.0.113.7, 198.51.100.9"}) == "203.0.113.7");
+    REQUIRE(by_ranges(proxies, "10.0.1.23", {"203.0.113.7"}) == "203.0.113.7");
+    REQUIRE(by_ranges(proxies, "10.0.1.23", {"1.2.3.4, 203.0.113.7"}) == "203.0.113.7");
+    // Why a number does not fit.
+    REQUIRE(by_count(1, {"203.0.113.7, 198.51.100.9"}) == "198.51.100.9");
+    REQUIRE(by_count(2, {"203.0.113.7"}).empty());
+    REQUIRE(by_count(2, {"1.2.3.4, 203.0.113.7"}) == "1.2.3.4");
+}
+
 // TestClientIPFromXFF_PanicsOnBadPrefix, _PanicsOnNoPrefixes, TestClientIPFromXFFTrustedProxies_PanicsOnZero
 TEST_CASE("a setting that cannot work is an error", "[REQ-KISERVE-042]") {
     for (const std::string text :

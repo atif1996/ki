@@ -237,7 +237,8 @@ access log have the user's address:
 | Others can reach ki too | `ki::TrustedProxies{{"10.0.1.0/24"}}`, with your proxies' addresses |
 | No proxy | `ki::DirectClients{}` |
 
-If it is not set and `X-Forwarded-For` arrives, ki warns once through `on_error`:
+Count only your own proxies, not those on the user's side. If the setting is missing and `X-Forwarded-For` arrives, ki
+warns once through `on_error`:
 `X-Forwarded-For from 10.0.1.23 is not used, because ServerOptions::client_address is not set.`
 
 `router.with({ki::require_https()})` answers 403 unless the trusted proxy says that the user came over HTTPS.
