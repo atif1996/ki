@@ -45,6 +45,24 @@ struct ServerState {
     }
 };
 
+// Progress adds what the system accepts of one write to what was sent of the response, as it happens, because the
+// executor can end the write at any time.
+struct Progress {
+    Sent& sent;
+    Status status;
+    std::size_t framing_left;  // the head and chunk size, which come before the body
+    std::size_t body_left;
+
+    void add(std::size_t n) {
+        sent.status = status;
+        const auto framing = std::min(n, framing_left);
+        framing_left -= framing;
+        const auto body = std::min(n - framing, body_left);
+        body_left -= body;
+        sent.body_bytes += body;
+    }
+};
+
 // Connection serves the requests of one client in turn. Everything in it runs on the socket's strand.
 class Connection : public std::enable_shared_from_this<Connection> {
 public:
@@ -110,8 +128,8 @@ private:
     [[nodiscard]] bool out_of_time() const;
     // must_stop is whether the current handler's writes should fail.
     asio::awaitable<bool> must_stop();
-    // write_all sends parts. taken, if given, is how much of them the system accepted, also when it fails.
-    asio::awaitable<Result> write_all(std::span<asio::const_buffer> parts, std::size_t* taken = nullptr);
+    // write_all sends parts, and records in progress, if given, how much of them the system accepted.
+    asio::awaitable<Result> write_all(std::span<asio::const_buffer> parts, Progress* progress = nullptr);
 
     using Deadline = std::optional<std::chrono::steady_clock::time_point>;
     // set_deadline closes the connection unless deadline is moved or reset within limit.

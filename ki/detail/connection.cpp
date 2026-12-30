@@ -13,9 +13,6 @@ namespace {
 using asio::ip::tcp;
 constexpr auto checked = asio::as_tuple(asio::use_awaitable);
 
-// A response that ends within this many bytes is sent whole, with a Content-Length; a longer one of unknown length
-// is chunked.
-constexpr std::size_t whole_response = std::size_t{4} << 10U;
 // How long a closing connection goes on taking in what the client still sends. Closing at once would reset it, and
 // the client could lose the response telling it why.
 constexpr std::chrono::milliseconds linger_time{500};
@@ -220,13 +217,9 @@ private:
         std::array parts{asio::const_buffer{asio::buffer(head)}, asio::const_buffer{asio::buffer(chunk)},
                          asio::const_buffer{asio::buffer(pending_)}, asio::const_buffer{data.data(), data.size()},
                          asio::const_buffer{asio::buffer(end)}};
-        std::size_t taken = 0;
-        auto sent = co_await c_.write_all(parts, &taken);
-        if (taken > 0) {
-            on_wire_.status = status_;
-        }
-        const auto framing = std::min(taken, head.size() + chunk.size());
-        on_wire_.body_bytes += std::min(taken - framing, size);
+        Progress progress{
+            .sent = on_wire_, .status = status_, .framing_left = head.size() + chunk.size(), .body_left = size};
+        auto sent = co_await c_.write_all(parts, &progress);
         pending_.clear();
         if (!sent) {
             failure_ = sent.error();
@@ -527,7 +520,7 @@ asio::awaitable<bool> Connection::must_stop() {
     co_return out_of_time();
 }
 
-asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> parts, std::size_t* taken) {
+asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> parts, Progress* progress) {
     while (asio::buffer_size(parts) > 0) {
         if (co_await must_stop()) {
             co_return std::unexpected(cancelled());
@@ -545,8 +538,8 @@ asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> part
         auto [error, n] =
             co_await socket_.async_write_some(next, asio::bind_cancellation_slot(asio::cancellation_slot{}, checked));
         write_deadline_.reset();
-        if (taken != nullptr) {
-            *taken += n;
+        if (progress != nullptr && n > 0) {
+            progress->add(n);
         }
         if (error && context_ && context_->get().cause()) {
             // On Windows, closing the socket ends the send as if the client had reset the connection.

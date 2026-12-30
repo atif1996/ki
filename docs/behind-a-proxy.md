@@ -135,8 +135,16 @@ ki does not report a wrong setup, so check the address after each change to the 
 | `caller` returns whatever a client sends in the header | Clients can reach ki without the proxy, or the proxy does not append | Close the other way in, and set the proxy to append |
 | A limit by address blocks everyone at once | It uses `req.peer()`, which all users share | Use `caller` |
 
-To check, send a forged header through the proxy. The result must be your own address, not `1.2.3.4`:
+To check, add a route that answers with what `caller` returns, here for one proxy:
+
+```cpp
+router.get("/caller", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
+    co_return co_await res.text(caller(req, 1));
+});
+```
+
+Then send a forged header through the proxy. The answer must be your own address, not `1.2.3.4`:
 
 ```sh
-curl -H 'X-Forwarded-For: 1.2.3.4' https://app.example.com/whoami
+curl -H 'X-Forwarded-For: 1.2.3.4' https://app.example.com/caller
 ```

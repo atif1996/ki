@@ -153,17 +153,41 @@ TEST_CASE("the access log covers requests whose client leaves or stalls", "[REQ-
 
 TEST_CASE("the access log covers requests that end with the executor", "[REQ-KISERVE-041]") {
     Log log;
-    ki::Server server{ki::access_log(log.logger)(wait)};
-    std::optional<Client> client;
-    {
-        asio::io_context io;
-        const auto bound = server.listen(io.get_executor(), {asio::ip::address_v4::loopback(), 0});
-        client.emplace(*bound);
-        client->send(get("/"));
-        io.run_for(50ms);
-        REQUIRE(log.empty());
-    }
-    REQUIRE(log.next().contains(" status=0 bytes=0 "));
+    bool started = false;
+    // More than the system accepts from a client that does not read.
+    const std::string big(std::size_t{64} << 20U, 'x');
+    ki::Router router;
+    router.use({ki::access_log(log.logger)});
+    router.get("/wait", [&](Request& req, Response& res) -> Task {
+        started = true;
+        co_return co_await wait(req, res);
+    });
+    router.get("/big", [&](Request&, Response& res) -> Task {
+        started = true;
+        co_return co_await res.text(std::string_view{big});
+    });
+    const auto logged = [&](std::string_view path) {
+        ki::Server server{router};
+        std::optional<Client> client;
+        {
+            asio::io_context io;
+            const auto bound = server.listen(io.get_executor(), {asio::ip::address_v4::loopback(), 0});
+            client.emplace(*bound);
+            client->send(get(path));
+            started = false;
+            REQUIRE(eventually([&] {
+                io.run_for(10ms);
+                return started;
+            }));
+            io.run_for(100ms);
+            REQUIRE(log.empty());
+        }
+        return log.next();
+    };
+    REQUIRE(logged("/wait").contains(" status=0 bytes=0 "));
+    const auto part = logged("/big");
+    REQUIRE(part.contains(" status=200 "));
+    REQUIRE_FALSE(part.contains(" bytes=0 "));
 }
 
 TEST_CASE("the access log covers requests that a shutdown cancels", "[REQ-KISERVE-041]") {

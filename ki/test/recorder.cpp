@@ -52,17 +52,25 @@ private:
     Recorded& out_;
 };
 
-// serve runs handler and ends the response. sent is what a client would have received.
-asio::awaitable<Result> serve(const Handler& handler, Request& request, Response& response, detail::Sent& sent) {
+asio::awaitable<Result> serve(const Handler& handler, Request& request, Response& response) {
     // Asio's default makes every co_await after a cancellation throw; ki reports cancellation as error codes.
     co_await asio::this_coro::throw_if_cancelled(false);
     auto result = co_await handler(request, response);
-    // A server answers an error itself when nothing was written; Recorded leaves that out.
-    sent.status = result || response.headers_sent() ? response.status() : detail::error_status(result.error().status);
     if (auto finished = co_await response.finish(); !finished && result) {
         result = std::move(finished);
     }
     co_return result;
+}
+
+// sent_by_server returns what a server would have sent for out. It replaces the response of a handler that fails,
+// unless part of it was sent; Recorded does not show that.
+detail::Sent sent_by_server(const Recorded& out, bool is_head) {
+    const std::uint64_t body = is_head ? 0 : out.body.size();
+    const bool failed = out.exception || !out.result;
+    if (!failed || out.flushes > 0 || body > detail::whole_response) {
+        return {.status = out.status, .body_bytes = body};
+    }
+    return {.status = detail::error_status(out.exception ? Status::internal_server_error : out.result.error().status)};
 }
 
 }  // namespace
@@ -87,9 +95,7 @@ Recorded Recorder::run_impl(const Handler& handler, Request& request,
     asio::cancellation_signal cancel;
     asio::steady_timer deadline{io};
 
-    // For a handler that throws, which serve does not get past.
-    detail::Sent sent{.status = Status::internal_server_error};
-    asio::co_spawn(io, serve(handler, request, response, sent),
+    asio::co_spawn(io, serve(handler, request, response),
                    asio::bind_cancellation_slot(cancel.slot(), [&](std::exception_ptr error, Result result) {
                        out.exception = std::move(error);
                        out.result = std::move(result);
@@ -107,8 +113,7 @@ Recorded Recorder::run_impl(const Handler& handler, Request& request,
 
     out.state = response.state();
     out.bytes_written = response.bytes_written();
-    sent.body_bytes = out.body.size();
-    detail::ResponseEnd::run(response, sent);
+    detail::ResponseEnd::run(response, sent_by_server(out, request.method() == "HEAD"));
     return out;
 }
 

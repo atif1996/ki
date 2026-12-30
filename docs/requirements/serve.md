@@ -310,7 +310,7 @@ say. It shall pass on headers that name another address, such as `X-Forwarded-Fo
 ### REQ-KISERVE-040 — Request ID
 
 When the application asks for request IDs, ki shall give each request the ID in its `X-Request-Id` header. If the header
-is missing, repeated, longer than 128 characters or has characters other than ASCII letters, digits and `-_.:/+=@`, ki
+is missing, empty, repeated, longer than 128 characters or has characters other than ASCII letters, digits and `-_.:/+=@`, ki
 shall make an ID that no other request has.
 
 **Verification:** test.

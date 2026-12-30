@@ -6,6 +6,10 @@ import ki.http;
 
 export namespace ki::detail {
 
+// A response that ends within whole_response bytes is sent whole, with a Content-Length; a longer one of unknown length
+// is chunked. Until then an error can replace it, unless it was flushed.
+inline constexpr std::size_t whole_response = std::size_t{4} << 10U;
+
 // BodySource supplies a request body to Request. read returns 0 at the end of the body.
 class BodySource {
 public:

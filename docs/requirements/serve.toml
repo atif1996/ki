@@ -372,7 +372,7 @@ title = "Request ID"
 section = "Identifying and logging requests"
 requirement = '''
 When the application asks for request IDs, ki shall give each request the ID in its `X-Request-Id` header. If the header
-is missing, repeated, longer than 128 characters or has characters other than ASCII letters, digits and `-_.:/+=@`, ki
+is missing, empty, repeated, longer than 128 characters or has characters other than ASCII letters, digits and `-_.:/+=@`, ki
 shall make an ID that no other request has.
 '''
 verification = "test."

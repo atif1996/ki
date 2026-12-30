@@ -73,6 +73,35 @@ TEST_CASE("the access log covers requests that fail", "[REQ-KISERVE-041]") {
     REQUIRE(log.has("status=500"));
 }
 
+TEST_CASE("the recorder logs what a server would have sent", "[REQ-KISERVE-041]") {
+    Log log;
+    const auto run = [&log](const ki::Handler& handler, std::string method = "GET") {
+        log.text.clear();
+        auto request = ki::test::make_request(std::move(method), "/");
+        (void)ki::test::Recorder::run(ki::access_log(log.logger)(handler), request);
+    };
+    // Little enough that the server has not sent it, so the error replaces it.
+    run([](ki::Request&, ki::Response& res) -> Task {
+        (void)co_await res.text("not sent");
+        co_return std::unexpected(ki::Error{.status = ki::Status::conflict});
+    });
+    REQUIRE(log.has("status=409"));
+    run([](ki::Request&, ki::Response& res) -> Task {
+        (void)co_await res.text(std::string(10000, 'x'));
+        co_return std::unexpected(ki::Error{.status = ki::Status::conflict});
+    });
+    REQUIRE(log.has("status=200 bytes=10000 "));
+    run([](ki::Request&, ki::Response& res) -> Task {
+        auto out = res.writer(ki::Status::created, ki::mime::text);
+        (void)co_await out.write("part");
+        (void)co_await out.flush();
+        throw std::runtime_error("oops");
+    });
+    REQUIRE(log.has("status=201 bytes=4 "));
+    run(hello, "HEAD");
+    REQUIRE(log.has("status=200 bytes=0 "));
+}
+
 TEST_CASE("control characters in the access log appear escaped", "[REQ-KISERVE-041]") {
     Log log;
     auto request = ki::test::make_request("GET", "/a%0Astatus=200%1b");
