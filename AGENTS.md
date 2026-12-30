@@ -57,7 +57,9 @@ python tools/pr_check.py --base origin/main                             # before
   one with a new ID. Never use an ID again, even a deleted one's. Either way, add an `Impact:`
   line to the PR description saying which tests, issues, requirements and products the change
   affects.
-- **Changing the title or text of a released requirement, or deleting it, blocks the PR.** The
+- **Never delete a released requirement:** withdraw it. The `process` check always fails a
+  deletion. If a hazard lists a requirement you withdraw, name what controls it now.
+- **Changing the title or text of a released requirement blocks the PR.** The
   `process` check fails until the description has the line
   `Released requirement exception: REQ-..., <reason>` and an owner in `.github/CODEOWNERS`
   approves the PR, or opened it.

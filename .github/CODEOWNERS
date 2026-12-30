@@ -1,3 +1,3 @@
-# Owners. tools/pr_check.py reads the docs/requirements/ line: changing or
-# deleting a released requirement needs an approving review from one of these logins.
+# Owners. tools/pr_check.py reads the docs/requirements/ line: changing a
+# released requirement needs an approving review from one of these logins.
 /docs/requirements/ @atif1996

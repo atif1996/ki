@@ -1,7 +1,7 @@
 # Checks each pull request against how the repository works (tools/pr_check.py),
 # and that the requirements and hazards are valid and their Markdown is up to
 # date (tools/requirements.py; make genreq fixes it).
-# It reruns on each review: changing or deleting a released requirement passes
+# It reruns on each review: changing a released requirement passes
 # only once an owner from .github/CODEOWNERS approves the PR's latest commit.
 name: process
 

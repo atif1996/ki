@@ -323,9 +323,9 @@ def block(ident, entry):
     return "\n\n".join(blocks + (["\n".join(fields)] if fields else []))
 
 
-def load_hazards(path, reqs):
+def load_hazards(path, reqs, withdrawn):
     """The hazard file's content, and what is wrong with it. reqs: the IDs of
-    this repo's requirements."""
+    this repo's requirements; withdrawn: those of them that are withdrawn."""
     data, unread = parse(path)
     if unread:
         return data, unread
@@ -364,6 +364,9 @@ def load_hazards(path, reqs):
         errors += [f"{ident} lists {i}, which is not a requirement here"
                    for i in controls
                    if i.rsplit("-", 1)[0] in areas and i not in reqs]
+        errors += [f"{ident} lists {i} as a control, but it is withdrawn: name "
+                   f"what controls the hazard now, or remove it"
+                   for i in controls if i in withdrawn]
         if not controls and not {"labeling", "note"} & entry.keys():
             errors.append(f"{ident} has no controls, labeling or note")
     return data, [f"{path}: {error}" for error in errors]
@@ -587,7 +590,7 @@ def main():
         return install_hook()
     folder = args.docs / "requirements"
     hazards = args.docs / "process/hazards.toml"
-    errors, seen, output = [], {}, {}
+    errors, seen, withdrawn, output = [], {}, set(), {}
     if args.convert:
         for path in written(folder):
             target = path.with_suffix(".toml")
@@ -614,10 +617,12 @@ def main():
                 if ident in seen:
                     errors.append(f"{ident} is in both {seen[ident]} and {path}")
                 seen[ident] = path
+                if isinstance(data[ident], dict) and "withdrawn" in data[ident]:
+                    withdrawn.add(ident)
             if not wrong:
                 output[path.with_suffix(".md")] = markdown(path.name, data)
         if hazards.exists():
-            data, wrong = load_hazards(hazards, seen)
+            data, wrong = load_hazards(hazards, seen, withdrawn)
             errors += wrong
             if not wrong:
                 output[hazards.with_suffix(".md")] = hazard_markdown(

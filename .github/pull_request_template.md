@@ -30,8 +30,8 @@
 <!-- If this PR changes or deletes an existing requirement, say what that affects:
 Impact: the tests, issues, other requirements and products it touches. -->
 
-<!-- A requirement in a full release is withdrawn, not changed or deleted. For a one-off
-exception that an owner approves, such as a typo, name each requirement and the reason:
+<!-- A requirement in a full release is withdrawn, never deleted. To change its wording, a
+one-off exception that an owner approves, such as a typo, name it and the reason:
 Released requirement exception: REQ-XXX-NNN, the reason. -->
 
 ## Definition of done

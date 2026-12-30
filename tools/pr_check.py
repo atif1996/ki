@@ -14,9 +14,9 @@
   template's comments).
 - A requirement is released once a full release's tag (vX.Y.Z, not a candidate)
   contains it. Until then it can be edited or deleted. After that it is
-  withdrawn, and its ID and title stay; its text may go. Changing its title or
-  text in another way, deleting it, or making it no longer withdrawn is a
-  warning. In CI the check fails unless the description has
+  withdrawn, and its ID and title stay; its text may go. Deleting it always
+  fails. Changing its title or text in another way, or making it no longer
+  withdrawn, is a warning. In CI the check fails unless the description has
   the line "Released requirement exception: <IDs>, <reason>", and an owner of
   the file it is in (in the base branch's CODEOWNERS) opened the PR or approves
   it at its latest commit. The process workflow reruns the check on each review
@@ -77,7 +77,7 @@ def read(text, name, messages):
 
 
 def exceptions(body):
-    """The released requirements a PR description says it changes or deletes,
+    """The released requirements that a PR description says it changes,
     on lines that also give a reason. The <reason> placeholder is not one, and
     a line in a comment, such as the PR template's, states nothing."""
     found = set()
@@ -253,7 +253,8 @@ def main():
     warnings = []
     if args.base:
         changed, deleted = {}, {}  # IDs, in order
-        held, stated = {}, {}  # (file, changing or deleting) -> released IDs
+        held = {}  # file -> released IDs that the PR changes in it
+        stated = {}  # released ID -> the warning about it
         dropped = {}  # deleted, and never released
         fixed, last = released(warnings)
         base, unread = [], []  # each (file, ID, entry): an ID may be repeated
@@ -275,7 +276,6 @@ def main():
                 dropped[ident] = True
             elif now is None:
                 deleted[ident] = True
-                held.setdefault((name, "deleting"), set()).add(ident)
             elif not requirements.same(before, now[1]):
                 changed[ident] = True
                 # Restoring the released text is not a change to it.
@@ -283,7 +283,7 @@ def main():
                         altered(fixed[ident][1], now[1])
                         or "withdrawn" in before
                         and "withdrawn" not in now[1]):
-                    held.setdefault((name, "changing"), set()).add(ident)
+                    held.setdefault(name, set()).add(ident)
                     stated[ident] = (
                         f"the PR changes {ident}, released in "
                         f"{fixed[ident][0]}: withdraw it and add a new "
@@ -298,24 +298,25 @@ def main():
             print(f"changed requirement: {ident}")
         for ident in dropped:
             print(f"deleted requirement, never released: {ident}")
-        if deleted:
+        if deleted:  # no exception: its ID could then be used again
             names = ", ".join(sorted(deleted))
-            warnings.append(f"the PR deletes {names}, already released: keep "
-                            f"each entry and add the reason, as withdrawn = "
-                            f"\"...\" in the TOML, or a **Withdrawn:** line "
-                            f"if the repo has only Markdown")
+            errors.append(f"the PR deletes {names}, already released: a "
+                          f"released requirement is only withdrawn. Restore "
+                          f"each entry and add the reason, as withdrawn = "
+                          f"\"...\" in the TOML, or a **Withdrawn:** line "
+                          f"if the repo has only Markdown")
         unstated = {i for ids in held.values() for i in ids} - exceptions(body)
         if unstated and pr:
-            errors.append(f"changing or deleting a released requirement needs "
+            errors.append(f"changing a released requirement needs "
                           f"a line in the PR description: 'Released "
                           f"requirement exception: "
                           f"{', '.join(sorted(unstated))}, <reason>'")
-        # Each file a released requirement was changed in or deleted from needs
-        # one of its own owners, as GitHub's code-owner review would.
-        for (name, doing), ids in sorted(held.items()) if pr else ():
+        # Each file a released requirement was changed in needs one of its own
+        # owners, as GitHub's code-owner review would.
+        for name, ids in sorted(held.items()) if pr else ():
             allowed = owners(args.base, name)
             approved = owner_approved(pr, allowed) if allowed else False
-            what = f"{doing} {', '.join(sorted(ids))}"
+            what = f"changing {', '.join(sorted(ids))}"
             if not allowed:
                 errors.append(f"{what} needs an owner's approval, and "
                               f"CODEOWNERS on the base branch names no "
