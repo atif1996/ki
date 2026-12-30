@@ -197,3 +197,16 @@ jobs:
           cmake --preset vcpkg-release
           cmake --build --preset vcpkg-release
           ctest --preset vcpkg-release
+
+  # Branch protection requires this one check by its job name. Every other job belongs in needs.
+  build-and-test:
+    if: always()  # a skipped check would count as passed
+    needs: [build, modules, sanitizers, threads-and-fuzzing, checks, vcpkg]
+    runs-on: ubuntu-26.04
+    env:
+      RESULTS: ${{ toJSON(needs) }}
+    steps:
+      - name: Every job passed
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
