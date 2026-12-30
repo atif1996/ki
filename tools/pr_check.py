@@ -258,8 +258,10 @@ def main():
         dropped = {}  # deleted, and never released
         fixed, last = released(warnings)
         base, unread = [], []  # each (file, ID, entry): an ID may be repeated
-        for name in sorted(requirement_files(args.base)):
-            found = read(git("show", f"{args.base}:{name}"),
+        # Where the branch started: what the base gained since is not its change.
+        start = (git("merge-base", args.base, "HEAD") or args.base).strip()
+        for name in sorted(requirement_files(start)):
+            found = read(git("show", f"{start}:{name}"),
                          f"{args.base}:{name}", warnings)
             if found is None:
                 unread.append(name)

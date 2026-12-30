@@ -261,6 +261,14 @@ symbolic links. It shall never list a folder.
 **Verification:** test.
 **Notes:** Does not hold against someone who can change links in the folder while it is served.
 
+### REQ-KISERVE-038 — Hidden files
+
+When ki serves a folder, it shall answer 404 for a file or folder below it whose name starts with a dot, at any depth
+and also when a link leads to it, unless the application allows that name.
+
+**Verification:** test.
+**Notes:** Names are allowed one by one, so that allowing `.well-known` does not also publish `.env`.
+
 ### REQ-KISERVE-026 — Caching
 
 ki shall send an entity tag and a modification time with each file, and shall answer 304 when the client's copy is

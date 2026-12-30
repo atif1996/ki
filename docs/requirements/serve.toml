@@ -311,6 +311,16 @@ symbolic links. It shall never list a folder.
 verification = "test."
 notes = "Does not hold against someone who can change links in the folder while it is served."
 
+[REQ-KISERVE-038]
+title = "Hidden files"
+section = "Files and blocking work"
+requirement = '''
+When ki serves a folder, it shall answer 404 for a file or folder below it whose name starts with a dot, at any depth
+and also when a link leads to it, unless the application allows that name.
+'''
+verification = "test."
+notes = "Names are allowed one by one, so that allowing `.well-known` does not also publish `.env`."
+
 [REQ-KISERVE-026]
 title = "Caching"
 section = "Files and blocking work"

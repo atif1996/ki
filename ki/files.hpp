@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace ki {
 
@@ -19,6 +20,9 @@ struct FileOptions {
     // cache_control is sent as Cache-Control when not empty. Without it a browser decides for itself how long to use
     // its copy before asking again.
     std::string cache_control{};
+    // allow_hidden names the files and folders starting with a dot that serve_files may send, for example
+    // {".well-known"}. An allowed folder's own hidden files must be named too. send_file ignores it.
+    std::vector<std::filesystem::path> allow_hidden{};
 };
 
 // send_file replies with a file, as Go's http.ServeFile does. A client that has the current version gets a 304, and
@@ -37,9 +41,10 @@ KI_EXPORT asio::awaitable<Result> send_file(Request& req, Response& res, std::fi
 //
 // The file is named by what the route's wildcard matched, or by the whole path for a route without one, so
 // "/favicon.ico" sends that file. A folder answers with its index.html, and never with a list of its files. Nothing
-// outside folder is sent, whether named with "..", escapes or a symbolic link. Every file in it is, hidden ones
-// included, so keep secrets elsewhere. That check and opening the file are two steps, so do not serve a folder in which
-// someone you do not trust can create links.
+// outside folder is sent, whether named with "..", escapes or a symbolic link. A name below folder that starts with a
+// dot, such as ".env" or ".git", is not found unless FileOptions::allow_hidden has it, and nor is a link to one. Every
+// other file is sent, so keep secrets elsewhere. These checks and opening the file are separate steps, so do not serve
+// a folder in which someone you do not trust can create links.
 [[nodiscard]] KI_EXPORT Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor,
                                             FileOptions options = {});
 

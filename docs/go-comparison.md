@@ -55,6 +55,7 @@ chi has no part in these; it runs on Go's server.
 | Request for `index.html` by name | Redirected to its folder | Sent | Simpler. The page has two addresses | REQ-KISERVE-025 |
 | Name that is not valid UTF-8, on Windows | 500 | 404 | No such file can exist, and the server did not fail | REQ-KISERVE-025 |
 | Links that lead outside the folder | Followed by `http.Dir` | 404 | A link cannot expose other files. Shared files must be inside the folder | REQ-KISERVE-025 |
+| Files and folders whose names start with a dot | Sent | 404, unless `FileOptions` allows the name | A `.env` file or `.git` folder left in the folder is not published. `.well-known` must be allowed | REQ-KISERVE-038 |
 | Unknown extension | Type guessed from the content | `application/octet-stream`, or the type given in `FileOptions` | As for a missing content type | REQ-KISERVE-024 |
 | `ETag` | Sent only if the handler sets it | Made from the modification time and size | Finds changes within one second, which `Last-Modified` cannot | REQ-KISERVE-026 |
 | Several ranges in one request | Answered with all of them, as `multipart/byteranges` | Answered with the whole file | Simpler. A client that asks for several ranges receives more than it needs | REQ-KISERVE-027 |
