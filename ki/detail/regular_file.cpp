@@ -60,17 +60,16 @@ std::wstring final_path(void* native) {
 }  // namespace
 
 std::optional<RegularFile> RegularFile::open(const fs::path& path) {
-    return regular(open_native(path, GENERIC_READ, FILE_ATTRIBUTE_NORMAL));
+    return regular(RegularFile{open_native(path, GENERIC_READ, FILE_ATTRIBUTE_NORMAL)});
 }
 
 std::optional<RegularFile> RegularFile::open_below(const fs::path& folder, const fs::path& relative) {
     // Windows has no call that opens a path without following links, so check where the open file is.
-    void* const root = open_native(folder, 0, FILE_FLAG_BACKUP_SEMANTICS);
-    if (root == closed) {
+    const RegularFile root{open_native(folder, 0, FILE_FLAG_BACKUP_SEMANTICS)};
+    if (root.native_ == closed) {
         return std::nullopt;
     }
-    const auto root_path = final_path(root);
-    close_native(root);
+    const auto root_path = final_path(root.native_);
     auto file = open(folder / relative);
     if (!file || root_path.empty() || final_path(file->native_) != (fs::path{root_path} / relative).native()) {
         return std::nullopt;
@@ -134,18 +133,18 @@ void close_native(int native) { ::close(native); }
 
 }  // namespace
 
-std::optional<RegularFile> RegularFile::open(const fs::path& path) { return regular(::open(path.c_str(), file_flags)); }
+std::optional<RegularFile> RegularFile::open(const fs::path& path) {
+    return regular(RegularFile{::open(path.c_str(), file_flags)});
+}
 
 std::optional<RegularFile> RegularFile::open_below(const fs::path& folder, const fs::path& relative) {
     // One name at a time, because O_NOFOLLOW refuses a link only in the last one.
-    int at = ::open(folder.c_str(), folder_flags);
-    for (auto name = relative.begin(); at != closed && name != relative.end(); ++name) {
+    RegularFile at{::open(folder.c_str(), folder_flags)};
+    for (auto name = relative.begin(); at.native_ != closed && name != relative.end(); ++name) {
         const auto flags = std::next(name) == relative.end() ? file_flags : folder_flags;
-        const int next = ::openat(at, name->c_str(), flags | O_NOFOLLOW);
-        close_native(at);
-        at = next;
+        at = RegularFile{::openat(at.native_, name->c_str(), flags | O_NOFOLLOW)};
     }
-    return regular(at);
+    return regular(std::move(at));
 }
 
 std::optional<FileVersion> RegularFile::version() const {
@@ -184,18 +183,19 @@ bool RegularFile::read(std::uint64_t offset, std::span<char> buffer) const {
 
 RegularFile::RegularFile(RegularFile&& other) noexcept : native_{std::exchange(other.native_, closed)} {}
 
+RegularFile& RegularFile::operator=(RegularFile&& other) noexcept {
+    std::swap(native_, other.native_);
+    return *this;
+}
+
 RegularFile::~RegularFile() {
     if (native_ != closed) {
         close_native(native_);
     }
 }
 
-std::optional<RegularFile> RegularFile::regular(Native native) {
-    if (native == closed) {
-        return std::nullopt;
-    }
-    RegularFile file{native};
-    return file.version() ? std::optional{std::move(file)} : std::nullopt;
+std::optional<RegularFile> RegularFile::regular(RegularFile file) {
+    return file.native_ != closed && file.version() ? std::optional{std::move(file)} : std::nullopt;
 }
 
 }  // namespace ki::detail

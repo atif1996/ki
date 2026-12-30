@@ -30,7 +30,7 @@ public:
     RegularFile(const RegularFile&) = delete;
     RegularFile& operator=(const RegularFile&) = delete;
     RegularFile(RegularFile&& other) noexcept;
-    RegularFile& operator=(RegularFile&&) = delete;
+    RegularFile& operator=(RegularFile&& other) noexcept;
     ~RegularFile();
 
     // version returns the file's version now, or nothing if it is not a regular file.
@@ -46,7 +46,7 @@ private:
     using Native = int;
 #endif
     explicit RegularFile(Native native) noexcept : native_{native} {}
-    static std::optional<RegularFile> regular(Native native);
+    static std::optional<RegularFile> regular(RegularFile file);
 
     Native native_;
 };

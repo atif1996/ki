@@ -40,7 +40,8 @@ KI_EXPORT asio::awaitable<Result> send_file(Request& req, Response& res, std::fi
 // The route's wildcard names the file, or the whole path if the route has none. A folder is answered with its
 // index.html. Files outside folder and names starting with a dot are answered with 404, even through a link.
 //
-// Every other file is public.
+// Every other file is public. Do not serve a folder in which someone you do not trust can create hard links: a hard
+// link to a file outside is sent.
 //
 // For a Kubernetes ConfigMap or Secret, serve "<mount>/..data".
 [[nodiscard]] KI_EXPORT Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor,
