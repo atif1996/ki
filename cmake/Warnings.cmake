@@ -1,5 +1,9 @@
 # Within BUILD_INTERFACE, because CMake would otherwise compile an installed module with these options in the consumer.
 function(ki_target_warnings target)
+  if(NOT PROJECT_IS_TOP_LEVEL)
+    # CMake builds modules a second time for targets with other options, and on Windows in the wrong order.
+    return()
+  endif()
   if(MSVC)
     # C4251/C4275 flag standard-library members and bases of exported classes; they are false alarms when ki
     # and its users share a compiler and standard library, which a C++ library ABI already requires.

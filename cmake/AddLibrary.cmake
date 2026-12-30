@@ -51,9 +51,7 @@ function(ki_add_library name)
     VERSION ${PROJECT_VERSION}
     # Before 1.0 a minor release may break the ABI.
     SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
-  if(NOT name STREQUAL "asio")
-    ki_target_warnings(${target})
-  endif()
+  ki_target_warnings(${target})
   if(KI_CLANG_TIDY)
     set_target_properties(${target} PROPERTIES CXX_CLANG_TIDY "${KI_CLANG_TIDY_EXE}")
   endif()

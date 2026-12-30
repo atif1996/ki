@@ -126,7 +126,7 @@ ki_coroutine_sources(
 
 if(WIN32)
   # 0x0A00 is Windows 10; without it Asio guesses a target version and warns.
-  target_compile_definitions(ki PUBLIC _WIN32_WINNT=0x0A00)
+  target_compile_definitions(ki_asio PUBLIC _WIN32_WINNT=0x0A00)
   target_link_libraries(ki PUBLIC ws2_32 mswsock)
 endif()
 
