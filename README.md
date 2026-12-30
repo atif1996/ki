@@ -17,6 +17,12 @@ many connections and requests a client may make. Do not expose ki to the interne
 This program serves the files in `web`, a page, and a report that takes a while to make, until it is told to stop:
 
 ```cpp
+#include <csignal>  // SIGINT and SIGTERM, which are macros: modules cannot export those
+#include <cstdio>   // stderr, likewise
+
+import std;
+import ki;
+
 ki::Router make_router(asio::thread_pool& pool) {
     ki::Router router;
     router.subtree("/", ki::serve_files("web", pool.get_executor()));
@@ -62,11 +68,11 @@ int serve(asio::ip::port_type port) {
   `co_await asio::post(pool, asio::use_awaitable)` instead: the handler then continues on the server's thread, not the
   pool's. The pool's queue has no limit. See [ADR 0004](docs/adr/0004-serving-connections.md).
 - **Databases are yours to choose.** ki has no database client, by [design](docs/PLAN.md#goals-and-non-goals). Link
-  the one you want. Calls that block, such as libpq's `PQexec`, go to the pool. A client built on standalone Asio, as ki
-  is, can be awaited from the handler. One built on Boost.Asio, such as Boost.MySQL, cannot, because its types differ;
-  use its blocking calls on the pool. Handlers run at the same time on different threads, so do not let two use one
-  database connection at once: give each its own, for example from a connection pool that is safe to use from several
-  threads.
+  the one you want. Calls that block, such as libpq's `PQexec`, go to the pool. A client built on standalone Asio, as
+  ki is, can be awaited from the handler, except with GCC 15. It must use the same version of Asio. One built on
+  Boost.Asio, such as Boost.MySQL, cannot, because its types differ; use its blocking calls on the pool. Handlers run
+  at the same time on different threads, so do not let two use one database connection at once: give each its own, for
+  example from a connection pool that is safe to use from several threads.
 - **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers and 30 s
   without a byte moving. `ki::ServerOptions` changes them, and `ki::body_limit(bytes)` changes the body's for a route.
 - **Hidden files are not served.** `serve_files` answers 404 for names that start with a dot, such as `.env` and
@@ -256,6 +262,9 @@ These examples are compiled and run as part of the test suite (`tests/integratio
   - It can crash on a constructor that sets Asio members in another file.
   - Never combine `co_await` with `&&` or `||` in a loop's condition, as in `while (more && co_await next())`: GCC runs
     the `co_await` even when `more` is false. An `if` is safe.
+  - It cannot compile a file that includes Asio's headers and imports ki.
+  - It cannot inline Asio with Ubuntu's overflow checks on, so ki compiles Asio apart, which costs a small request about
+    3% more instructions. `-DKI_GCC_INLINE_ASIO=ON` inlines it and turns those checks off for Asio's own code.
 - CMake 4.4 and Ninja
 - Conan 2 (primary) or vcpkg (manifest mode)
 
@@ -267,8 +276,8 @@ conan build . -s compiler.cppstd=23 -o "&:shared=True" --build=missing
 ```
 
 `conan build` configures, builds and runs the test suite. Development builds are shared to prove the
-library's exports and transitive linking; consumers get a static library by default. Windows supports only static, so leave out `shared` there. Add
-`-c user.project:werror=True` to treat warnings as errors, as CI does.
+library's exports and transitive linking; consumers get a static library by default. Windows supports only static, so
+leave out `shared` there. Add `-c user.project:werror=True` to treat warnings as errors, as CI does.
 
 To work with CMake directly after `conan install`, use the presets Conan generates:
 
@@ -315,8 +324,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_MODULE_STD ON)
 ```
 
-- ki has no headers. Do not include Asio's either: import `ki`, or `ki.asio` alone. `ki.asio` exports the parts of Asio
-  that ki and its examples use. If you need another, open an issue.
+- ki has no headers. For Asio, import `ki`, or `ki.asio` alone, which exports the parts of Asio that ki and its examples
+  use. If you need another, open an issue. A library that includes Asio's headers can be used in the same file, except
+  with GCC 15. Include it before the imports.
 - With Clang 21, a file that uses `std::future` can fail with "cannot befriend target of using declaration". Add
   `static_assert(sizeof(std::future<int>) > 0);` above the first use.
 - `ki::version_string` is the version of the module you compiled with, and `ki::version()` that of the linked library.
