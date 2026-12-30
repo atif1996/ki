@@ -25,8 +25,7 @@ public:
     virtual asio::awaitable<std::expected<std::size_t, Error>> read(std::span<std::byte> buffer) = 0;
 };
 
-// ResponseTransport carries a Response to its destination: an HTTP/1.1 connection, the test recorder, or
-// later an HTTP/2 stream. Response guarantees write_head is called once, before any body bytes.
+// ResponseTransport carries a Response to its destination. write_head is called once, before any body.
 class ResponseTransport {
 public:
     ResponseTransport() = default;

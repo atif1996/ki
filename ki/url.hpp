@@ -27,9 +27,8 @@ struct Target {
     std::string_view query;
 };
 
-// parse_target validates a request-target for method. It rejects control characters and spaces, '*' outside
-// OPTIONS, authority form outside CONNECT, userinfo in an authority, and hosts that are neither a valid
-// bracketed IPv6 literal (with an RFC 6874 zone) nor a plain ASCII name or IPv4 address.
+// parse_target splits and validates the request target for method. It rejects control characters, spaces, user info,
+// invalid hosts, and forms that method does not allow.
 [[nodiscard]] KI_EXPORT std::expected<Target, Error> parse_target(std::string_view method, std::string_view target);
 
 // Component selects the decoding rules: in a query, '+' means a space.

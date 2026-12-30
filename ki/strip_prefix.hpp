@@ -7,10 +7,8 @@
 
 namespace ki {
 
-// strip_prefix returns a handler that removes prefix from the path the next router matches and calls next,
-// or answers 404 when the path does not start with prefix, as Go's http.StripPrefix does. The prefix is
-// compared after decoding, so "/foo%2Fbar" does not match the prefix "/foo/bar". The request itself is not
-// changed; the remaining path is in req.route(), as route_path and, without its leading slash, rest_path.
+// strip_prefix returns a handler that calls next with prefix removed from the path to match, like Go's
+// http.StripPrefix. It answers 404 if the path does not start with prefix. The remaining path is in req.route().
 [[nodiscard]] KI_EXPORT Handler strip_prefix(std::string_view prefix, Handler next);
 
 }  // namespace ki

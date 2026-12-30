@@ -16,20 +16,18 @@
 namespace ki {
 
 struct QueryOptions {
-    // max_params bounds the number of '&'-separated pairs, as Go's default urlmaxqueryparams does; 0 disables
-    // the limit.
+    // max_params limits the number of pairs. 0 means no limit.
     std::size_t max_params = 10'000;
 };
 
 struct ParsedQuery;
 
-// QueryValues is an ordered list of decoded key/value pairs from a query string or URL-encoded form. Returned
-// views stay valid until the QueryValues is modified or destroyed.
+// QueryValues is an ordered list of decoded key and value pairs. Views it returns are valid until it is modified or
+// destroyed.
 class QueryValues {
 public:
-    // parse decodes raw as Go's url.ParseQuery does: pairs are separated by '&', a pair containing ';' is
-    // rejected, and a pair that fails to decode is skipped. Every valid pair is kept, and the first error is
-    // reported alongside them.
+    // parse decodes a query string, like Go's url.ParseQuery. It skips malformed pairs, including any with a ';', and
+    // returns the first error next to the valid pairs.
     [[nodiscard]] KI_EXPORT static ParsedQuery parse(std::string_view raw, QueryOptions options = {});
 
     [[nodiscard]] KI_EXPORT std::optional<std::string_view> get(std::string_view key) const noexcept;
@@ -39,8 +37,8 @@ public:
     [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }
     [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& items() const noexcept { return entries_; }
 
-    // get_as parses the first value for key as an integer, failing with 400 when it is missing, not a number,
-    // or out of range for T.
+    // get_as returns the first value for key as an integer, or a 400 error if it is missing, not a number or out of
+    // range.
     template <std::integral T>
         requires(!std::same_as<T, bool>)
     [[nodiscard]] std::expected<T, Error> get_as(std::string_view key) const {
@@ -62,8 +60,7 @@ public:
     KI_EXPORT void add(std::string_view key, std::string_view value);
     KI_EXPORT void append(const QueryValues& other);
 
-    // encode serializes the pairs sorted by key, keeping the order of values within a key, as Go's
-    // url.Values.Encode does.
+    // encode returns the pairs as a query string, sorted by key.
     [[nodiscard]] KI_EXPORT std::string encode() const;
 
 private:

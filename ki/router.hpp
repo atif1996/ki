@@ -27,8 +27,7 @@ struct RouterState;
 
 class Router;
 
-// RouteEndpoint is one method's handler on a route: handler with inline middlewares applied, and the
-// endpoint and middlewares it was built from.
+// RouteEndpoint is one method's handler on a route. handler is endpoint wrapped in middlewares.
 struct RouteEndpoint {
     Handler handler{};
     Handler endpoint{};
@@ -37,24 +36,22 @@ struct RouteEndpoint {
 
 struct Route {
     std::string pattern{};
-    // handlers maps method names, and "*" for a route registered for every method, to endpoints.
+    // handlers maps each method to its endpoint. "*" stands for every method.
     std::map<std::string, RouteEndpoint, std::less<>> handlers{};
     // subroutes is the router mounted on this route, if any.
     std::shared_ptr<const Router> subroutes{};
 };
 
-// Router is chi's Mux: a radix-tree router with middleware stacks, inline groups and mounted sub-routers.
-// A Router is a handle to shared state, so copies refer to the same routes, and a Router is itself a
-// Handler.
+// Router routes requests by method and path, with middleware, inline groups and mounted sub-routers, like chi's Mux.
+// Copies share the same routes, and a Router is itself a Handler.
 //
-// Registration never fails silently and never throws: a rejected registration (bad pattern, unsupported
-// method, middleware after routes, mounting on an existing path, a router frozen by the server) leaves the
-// router unchanged and is recorded in errors(). A server refuses to start a router with errors.
+// A rejected registration changes nothing and is reported by errors(). A server does not start with a router that has
+// errors.
 class Router {
 public:
     KI_EXPORT Router();
 
-    // use appends middlewares to this router's stack; they must come before any route.
+    // use appends middlewares to this router's stack. It must come before any route.
     KI_EXPORT void use(std::initializer_list<Middleware> middlewares);
 
     // with returns an inline router that adds middlewares to the routes registered through it.
@@ -63,16 +60,16 @@ public:
     KI_EXPORT Router group(const std::function<void(Router&)>& fn);
     // route builds a sub-router with fn and mounts it at pattern.
     KI_EXPORT Router route(std::string_view pattern, const std::function<void(Router&)>& fn);
-    // mount attaches a handler or router at pattern; requests under it continue routing there.
+    // mount attaches a handler or router at pattern and everything below it.
     KI_EXPORT void mount(std::string_view pattern, Handler handler);
     KI_EXPORT void mount(std::string_view pattern, const Router& router);
 
-    // subtree routes pattern, which must end in '/', and every path below it to handler, as a Go ServeMux
-    // pattern ending in '/' does. The same path without the slash redirects to it with 307, keeping the
-    // query, unless that path has a route of its own. A "POST /files/" style pattern limits it to one method.
+    // subtree routes pattern, which must end in '/', and every path below it to handler, like Go's ServeMux. The path
+    // without the slash redirects to it, unless it has a route of its own. A pattern such as "POST /files/" limits it
+    // to one method.
     KI_EXPORT void subtree(std::string_view pattern, Handler handler);
 
-    // handle registers handler for every method, or for one method with a "GET /path" style pattern.
+    // handle registers handler for every method, or for one with a pattern such as "GET /path".
     KI_EXPORT void handle(std::string_view pattern, Handler handler);
     KI_EXPORT void method(std::string_view method, std::string_view pattern, Handler handler);
     void connect(std::string_view pattern, Handler handler) { method("CONNECT", pattern, std::move(handler)); }
@@ -89,16 +86,15 @@ public:
     // register_method adds a custom method this router can route, such as "LINK".
     KI_EXPORT void register_method(std::string_view method);
 
-    // not_found and method_not_allowed replace the default 404 and 405 responses, here and in mounted
-    // routers that have not set their own.
+    // not_found and method_not_allowed replace the default 404 and 405 responses, also in mounted routers that do not
+    // set their own.
     KI_EXPORT void not_found(Handler handler);
     KI_EXPORT void method_not_allowed(Handler handler);
 
     [[nodiscard]] KI_EXPORT std::vector<Route> routes() const;
     [[nodiscard]] KI_EXPORT std::vector<Middleware> middlewares() const;
 
-    // find returns the full pattern that would serve method and path, following mounted routers, and
-    // records the matched parameters in context; match reports whether there is one.
+    // find returns the full pattern that would serve method and path, and records the matched parameters in context.
     [[nodiscard]] KI_EXPORT std::optional<std::string> find(std::string_view method, std::string_view path,
                                                             RouteContext& context) const;
     [[nodiscard]] std::optional<std::string> find(std::string_view method, std::string_view path) const {
@@ -109,11 +105,10 @@ public:
         return find(method, path).has_value();
     }
 
-    // errors returns the registration errors of this router and every router mounted in it.
+    // errors returns the rejected registrations of this router and those mounted in it.
     [[nodiscard]] KI_EXPORT std::vector<Error> errors() const;
 
-    // freeze stops further registration here and in mounted routers; the server calls it before serving,
-    // so routing never races with registration.
+    // freeze rejects further registration, here and in mounted routers. The server calls it before serving.
     KI_EXPORT void freeze();
 
     KI_EXPORT asio::awaitable<Result> operator()(Request& request, Response& response) const;
@@ -125,14 +120,13 @@ private:
     std::shared_ptr<detail::RouterState> state_{};
 };
 
-// chain wraps endpoint in middlewares, the first outermost, as chi's Chain(...).Handler(endpoint) does.
+// chain wraps endpoint in middlewares, the first outermost.
 [[nodiscard]] KI_EXPORT Handler chain(std::span<const Middleware> middlewares, Handler endpoint);
 
-// HostRouter sends each request to the handler registered for its host, as go-chi/hostrouter does. Hosts
-// are compared case-insensitively without the port; "*.example.com" matches any subdomain of example.com
-// (the longest matching suffix wins), and fallback serves hosts with no route, otherwise 404. Like Router,
-// it is a handle to shared state and records rejected registrations in errors(), which also gives those of the routers
-// it uses.
+// HostRouter sends each request to the handler for its host, then to fallback, and otherwise answers 404. It ignores
+// case and the port. "*.example.com" matches any subdomain, and the longest match wins.
+//
+// Copies share the same routes. errors() reports rejected registrations, also those of its routers.
 class HostRouter {
 public:
     KI_EXPORT HostRouter();
@@ -143,7 +137,7 @@ public:
     KI_EXPORT void fallback(const Router& router);
     [[nodiscard]] KI_EXPORT std::vector<Error> errors() const;
 
-    // freeze stops further registration here and in the routers it uses; the server calls it before serving.
+    // freeze rejects further registration, here and in its routers. The server calls it before serving.
     KI_EXPORT void freeze();
 
     KI_EXPORT asio::awaitable<Result> operator()(Request& request, Response& response) const;

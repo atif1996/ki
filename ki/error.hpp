@@ -8,8 +8,8 @@
 
 namespace ki {
 
-// Error is an expected failure. status and message are what the client receives, so message must be safe to
-// show; cause carries internal detail for logs only.
+// Error is an expected failure. The client receives status and message, so message must be safe to show. cause is for
+// logs only.
 struct Error {
     Status status = Status::internal_server_error;
     std::string message{};
