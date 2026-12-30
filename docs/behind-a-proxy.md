@@ -205,6 +205,7 @@ Each of these can be fetched when you deploy, as for [AWS](#when-requests-come-b
 | Fastly | `GET https://api.fastly.com/public-ip-list`: `addresses` and `ipv6_addresses` | No |
 | Azure Front Door | The [Service Tag Discovery API](https://learn.microsoft.com/en-us/azure/virtual-network/service-tags-overview), or `az network list-service-tags`: the tag `AzureFrontDoor.Backend`. The same page has a JSON file to download without a login | Yes |
 | Google Cloud | `IPAddress` of the load balancer's [forwarding rule](https://docs.cloud.google.com/compute/docs/reference/rest/v1/globalForwardingRules/get). The ranges it connects from are [in its documentation](https://docs.cloud.google.com/load-balancing/docs/firewall-rules); for a regional load balancer, they are your proxy-only subnet | Yes |
+| Akamai, with Site Shield | [Get a map](https://techdocs.akamai.com/site-shield/reference/get-map) in the Site Shield API: `currentCidrs`, and `proposedCidrs` for a coming change | Yes |
 
 `.proxies` is the sum of what your proxies add, which is usually their number. For Cloudflare and an AWS load balancer
 it is 2.
