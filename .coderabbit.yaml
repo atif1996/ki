@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit reviews a pull request when someone comments "@coderabbitai review" on it. It reads AGENTS.md for the rules.
+reviews:
+  auto_review:
+    enabled: false
+  review_status: false  # no comment on pull requests that nobody asked it to review
+  # In its comment, not in the description, which becomes the commit message on main.
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true
