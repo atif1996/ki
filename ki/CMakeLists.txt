@@ -36,7 +36,7 @@ ki_add_private_modules(ki_detail
 
 # The main library: the HTTP types, the router and the server. Sub-directories with their own CMakeLists.txt are
 # separate libraries. PRIVATE_MODULES are the private code that uses this library's own types, such as Request. They
-# end in .cppm because MSVC takes every .ixx file for an interface.
+# end in .cppm as a workaround for Windows, where MSVC takes every .ixx file for an interface.
 ki_add_library(ki
   MODULES
     body_limit.ixx

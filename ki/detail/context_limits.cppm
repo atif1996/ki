@@ -1,3 +1,4 @@
+// .cppm, not .ixx, as a workaround for Windows: Visual Studio takes every .ixx file for a public interface.
 module ki:detail.context_limits;
 
 import std;
