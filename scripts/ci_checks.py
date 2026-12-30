@@ -8,6 +8,7 @@ Subcommands:
     consumers  T0.5, T0.7, T0.8a, T0.12: install ki with plain CMake, then build and run a
                find_package consumer and an add_subdirectory consumer against it.
     fuzz       T6.8: build the fuzzers with the Clang in CXX and run each for a time.
+    results    run the built test programs and keep their results as Catch2 XML, with the commit tested.
 """
 
 import argparse
@@ -17,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -179,6 +181,36 @@ def check_fuzz(args):
     return 0
 
 
+def save_results(args):
+    """Run every test program and write one XML file for the platform, and a file naming the commit and compiler."""
+    build, output = Path(args.build).resolve(), Path(args.output).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    compilers = {" ".join(re.findall(r'set\(CMAKE_CXX_COMPILER_(?:ID|VERSION) "([^"]+)"\)', path.read_text()))
+                 for path in build.rglob("CMakeCXXCompiler.cmake")}
+    (output / f"build-environment-{args.platform}.txt").write_text(
+        f"platform: {args.platform}\ncommit: {args.commit}\ncompiler: {', '.join(sorted(compilers))}\n")
+
+    programs = sorted(path for path in build.rglob("*_tests*")
+                      if path.is_file() and path.suffix in {"", ".exe"} and "CMakeFiles" not in path.parts)
+    if not programs:
+        raise SystemExit(f"results: no test programs under {build}")
+    platform = ET.Element("Platform", name=args.platform)
+    failed = []
+    for program in programs:
+        part = output / f"{program.stem}.xml"
+        command = [program, "--reporter", "console", "--reporter", f"xml::out={part}"]
+        if subprocess.run(command, check=False).returncode != 0:
+            failed.append(program.stem)
+        # A program that crashed leaves a file that does not parse. It stays, and no platform file claims the rest.
+        platform.append(ET.parse(part).getroot())
+    ET.ElementTree(platform).write(output / f"platform-{args.platform}.xml", encoding="utf-8", xml_declaration=True)
+    for program in programs:
+        (output / f"{program.stem}.xml").unlink()
+    count = len(list(platform.iter("TestCase")))
+    print(f"results: {count} test cases of {len(programs)} programs; failed: {failed or 'none'}")
+    return 1 if failed else 0
+
+
 def main():
     """Parse arguments and dispatch to the selected check."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -199,6 +231,12 @@ def main():
     fuzz.add_argument("--seconds", type=int, default=60)
     fuzz.add_argument("--work-dir", default=str(ROOT / "build" / "fuzz"))
     fuzz.set_defaults(func=check_fuzz)
+    results = sub.add_parser("results")
+    results.add_argument("--build", required=True, help="directory holding the built test programs")
+    results.add_argument("--platform", required=True)
+    results.add_argument("--commit", required=True)
+    results.add_argument("--output", default=str(ROOT / "results"))
+    results.set_defaults(func=save_results)
     args = parser.parse_args()
     return args.func(args)
 

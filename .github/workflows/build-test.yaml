@@ -121,6 +121,21 @@ jobs:
         run: >
           gh pr comment ${{ github.event.pull_request.number }} --repo "$GITHUB_REPOSITORY"
           --edit-last --create-if-none --body-file coverage/coverage.md
+      # A second run of the tests, because CTest runs each test in a process of its own, which would leave a file for each.
+      - name: Run the tests again for their results
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        env:
+          LLVM_PROFILE_FILE: ${{ runner.temp }}/unused.profraw
+        run: >
+          python scripts/ci_checks.py results --build build --commit "$GITHUB_SHA"
+          --platform "${{ matrix.config.name }}-${{ matrix.linkage }}"
+      - name: Keep the results
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: results-${{ matrix.config.name }}-${{ matrix.linkage }}
+          path: results/
+          retention-days: 90
       - name: Package and build the consumer project
         run: conan create . -s compiler.cppstd=23 -o "&:shared=$SHARED" --build=missing
       - name: Plain CMake consumers
