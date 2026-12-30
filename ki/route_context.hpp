@@ -19,13 +19,13 @@ struct RouteParams {
     }
 };
 
-// RouteContext is a request's routing state, chi's chi.Context. Routers fill it in as the request passes
-// through them; middleware may set route_path or route_method to change what the next router matches.
+// RouteContext is a request's routing state, like chi's Context. Middleware may set route_path or route_method to
+// change what the next router matches.
 struct RouteContext {
-    // route_path is the path the next router matches against; empty means the request's own path. It is in
-    // routing form: escapes decoded, except that '%', '/', '{', '}' and '*' inside a segment stay escaped.
+    // route_path is the path the next router matches, or empty for the request's own. Escapes are decoded, except those
+    // of '%', '/', '{', '}' and '*'.
     std::string route_path{};
-    // route_method is the method routers match against; empty means the request's method.
+    // route_method is the method routers match, or empty for the request's own.
     std::string route_method{};
     // url_params holds every parameter matched so far, across mounted routers.
     RouteParams url_params{};
@@ -33,11 +33,10 @@ struct RouteContext {
     std::vector<std::string> route_patterns{};
     // route_params holds the parameters of the most recent router's match.
     RouteParams route_params{};
-    // rest_path is what the most recent router's catch-all, "*" or "{name...}", matched, or what strip_prefix left,
-    // in routing form and without its leading slash; a mounted router continues from it. It has no value when the
-    // route has no catch-all.
+    // rest_path is what the last router's catch-all matched, or what strip_prefix left, without its leading slash and
+    // escaped like route_path. It has no value if the route has no catch-all.
     std::optional<std::string> rest_path{};
-    // active is set by the first router to handle the request; nested routers reuse the context.
+    // active is true once a router has started on the request.
     bool active = false;
 
     // url_param returns the value of the most recently matched parameter named key, or empty.

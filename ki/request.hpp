@@ -27,7 +27,7 @@
 namespace ki {
 
 struct FormOptions {
-    // max_body is Go's default limit for URL-encoded form bodies.
+    // max_body limits the size of a URL-encoded form.
     std::size_t max_body = std::size_t{10} << 20U;
     QueryOptions query{};
 };
@@ -45,41 +45,41 @@ public:
                       std::unique_ptr<detail::BodySource> body = {});
 
     [[nodiscard]] std::string_view method() const noexcept { return method_; }
-    // target is the request-target exactly as received, including any query.
+    // target is the request target as received, including any query.
     [[nodiscard]] std::string_view target() const noexcept { return target_; }
     [[nodiscard]] url::TargetForm target_form() const noexcept { return form_; }
-    // target_error is set when the request-target is malformed; the server answers such requests with 400
-    // before any handler runs.
+    // target_error is set if the target is malformed. The server answers such a request with 400 before any handler
+    // runs.
     [[nodiscard]] const std::optional<Error>& target_error() const noexcept { return target_error_; }
 
-    // path is the decoded path; raw_path is the path as received, with escapes intact.
+    // path is the decoded path. raw_path is the path as received.
     [[nodiscard]] std::string_view path() const noexcept {
         return decoded_path_ ? std::string_view{*decoded_path_} : raw_path();
     }
     [[nodiscard]] std::string_view raw_path() const noexcept { return raw_path_; }
-    // raw_query is the undecoded text after the first '?', without the '?'.
+    // raw_query is the undecoded text after the first '?'.
     [[nodiscard]] std::string_view raw_query() const noexcept { return raw_query_; }
-    // authority is the host and port of an absolute-form or authority-form target, empty otherwise.
+    // authority is the host and port in the target. It is empty for a target such as "/path".
     [[nodiscard]] std::string_view authority() const noexcept { return authority_; }
 
-    // query returns the decoded query parameters, parsing them on first use. query_error reports the first
-    // malformed pair; the well-formed pairs are still available.
+    // query returns the decoded query parameters. query_error returns the first malformed pair, if any; query leaves
+    // those out.
     [[nodiscard]] KI_EXPORT const QueryValues& query() const;
     [[nodiscard]] KI_EXPORT const std::optional<Error>& query_error() const;
 
     // route is the request's routing state, filled in by routers.
     [[nodiscard]] RouteContext& route() noexcept { return route_; }
     [[nodiscard]] const RouteContext& route() const noexcept { return route_; }
-    // path_value returns the value of the route parameter named key, as Go's Request.PathValue does.
+    // path_value returns the value of the route parameter named key, or an empty string.
     [[nodiscard]] std::string_view path_value(std::string_view key) const noexcept { return route_.url_param(key); }
     KI_EXPORT void set_path_value(std::string_view key, std::string_view value);
-    // route_pattern is the full pattern that matched, such as "/users/{id}", as Go's Request.Pattern.
+    // route_pattern returns the full pattern that matched, such as "/users/{id}".
     [[nodiscard]] std::string route_pattern() const { return route_.route_pattern(); }
 
     [[nodiscard]] Headers& headers() noexcept { return headers_; }
     [[nodiscard]] const Headers& headers() const noexcept { return headers_; }
-    // has_content_type reports whether the client says its body is of this type. Case and parameters, such as charset,
-    // do not count. A missing or malformed Content-Type is of no type.
+    // has_content_type reports whether the body is declared to be of type, ignoring case and parameters. A missing or
+    // malformed Content-Type matches nothing.
     [[nodiscard]] KI_EXPORT bool has_content_type(ContentType type) const;
 
     [[nodiscard]] Context& context() noexcept { return context_; }
@@ -106,19 +106,18 @@ public:
         return context_.with(key, std::forward<F>(f));
     }
 
-    // limit_body makes read fail with Status::content_too_large once the body exceeds limit bytes, or at once when
-    // its Content-Length does. The server sets ServerOptions::max_body; ki::body_limit changes it for a route.
+    // limit_body makes read fail with Status::content_too_large once the body exceeds limit bytes, or at once if its
+    // Content-Length does.
     void limit_body(std::uint64_t limit) noexcept { body_limit_ = limit; }
 
-    // read fills buffer with the next bytes of the body and returns how many it wrote; 0 means the body ended.
+    // read fills buffer with the next bytes of the body and returns how many, or 0 at its end.
     KI_EXPORT asio::awaitable<std::expected<std::size_t, Error>> read(std::span<std::byte> buffer);
 
-    // read_all returns the whole body, or Status::content_too_large once it exceeds limit bytes.
+    // read_all returns the whole body, or Status::content_too_large if it exceeds limit bytes.
     KI_EXPORT asio::awaitable<std::expected<std::string, Error>> read_all(std::size_t limit);
 
-    // read_form parses a URL-encoded form body as Go's Request.ParseForm does: only for POST, PUT and PATCH
-    // with Content-Type application/x-www-form-urlencoded. form holds body values before query values;
-    // post_form holds body values only.
+    // read_form parses a URL-encoded form body, like Go's Request.ParseForm. Only POST, PUT and PATCH have one. form
+    // holds the body's values before the query's, and post_form the body's alone.
     KI_EXPORT asio::awaitable<ParsedForm> read_form(FormOptions options = {});
 
 private:

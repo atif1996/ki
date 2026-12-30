@@ -23,64 +23,56 @@ namespace detail {
 struct ServerState;
 }
 
-// ServerOptions are a server's limits. The sizes bound what a client can make the server hold, and the times bound
-// how long a client that does nothing can keep a connection.
+// ServerOptions limits what a client may send and how long it may take.
 struct ServerOptions {
-    // max_header_bytes covers names, values, trailers and chunk extensions; past it, or past max_header_count, the
-    // answer is 431.
+    // max_header_bytes limits all headers together, with trailers and chunk extensions. Beyond it the answer is 431.
     std::size_t max_header_bytes = std::size_t{64} << 10U;
+    // max_header_count limits the number of headers. Beyond it the answer is 431.
     std::size_t max_header_count = 100;
-    // max_target is the longest request-target; past it the answer is 414.
+    // max_target limits the length of the request target. Beyond it the answer is 414.
     std::size_t max_target = std::size_t{8} << 10U;
-    // max_body is the largest request body; past it the answer is 413. ki::body_limit changes it for a route.
+    // max_body limits the request body. Beyond it the answer is 413. ki::body_limit changes it for a route.
     std::uint64_t max_body = std::uint64_t{16} << 20U;
 
-    // keep_alive lets a connection carry further requests. Off, every response ends its connection, so nothing left
-    // over from one request can be read as another, which matters most behind a proxy that shares a connection among
-    // its users. If on behind such a proxy, make idle_timeout longer than the proxy's.
+    // keep_alive lets a connection carry more than one request. If false, each connection closes after one response,
+    // which is safest behind a proxy. If true, make idle_timeout longer than the proxy's.
     bool keep_alive = false;
 
-    // header_timeout is how long a request's headers may take to arrive, from their first byte or, on a new
-    // connection, from when it was accepted.
+    // header_timeout limits how long a request's headers may take to arrive.
     std::chrono::steady_clock::duration header_timeout = std::chrono::seconds{10};
-    // idle_timeout is how long a connection may wait for its next request, with keep_alive.
+    // idle_timeout limits the wait for the next request when keep_alive is true.
     std::chrono::steady_clock::duration idle_timeout = std::chrono::seconds{60};
-    // stall_timeout is how long a body may go without a byte moving, in either direction. A transfer that keeps
-    // moving is not ended by it, but the system shows a response moving only in steps, of 64 KB on Windows and
-    // sometimes over 1 MB elsewhere, so a client must receive that much within the limit.
+    // stall_timeout limits how long a body may go without progress, in either direction. Progress in sending is seen
+    // only in steps, sometimes of over 1 MB, so a client that receives less within the limit can be cut off.
     std::chrono::steady_clock::duration stall_timeout = std::chrono::seconds{30};
-    // request_timeout, when set, is ki::timeout around every request, transfers included.
+    // request_timeout limits a whole request, transfers included. If empty, there is no limit.
     std::optional<std::chrono::steady_clock::duration> request_timeout{};
 
-    // on_error is told of failures a client does not see in full: a handler's exception, an Error with a cause, a
-    // response cut short, and failing to accept connections. It may be called from any thread running the server.
-    // What it throws is ignored.
+    // on_error is called with failures that a client does not see in full, such as a handler's exception or a response
+    // cut short. It may be called from any thread running the server. What it throws is ignored.
     std::function<void(const Error&)> on_error{};
 };
 
-// Server serves HTTP/1.1 connections with a handler, usually a Router. The application owns the io_context, or
-// other executor, and runs it on as many threads as it likes: each connection has its own strand, so a request's
-// handler never runs on two threads at once, while different requests do.
+// Server serves HTTP/1.1 with a handler, usually a Router. It has no TLS, so use it behind a proxy that does, or on one
+// machine.
 //
-// Use plain HTTP only behind a proxy that terminates TLS, or on one machine.
+// The application may run the executor on several threads. A request's handler never runs on two at once.
 //
-// Like Router, a Server is a handle to shared state. It serves until shutdown, or until its executor stops.
+// Copies share one server, which serves until shutdown or until its executor stops.
 class Server {
 public:
-    // The router is frozen, and listen fails if it has registration errors. A route added after that is one; added
-    // after listen, it is only in the router's errors().
+    // The constructor freezes router. listen fails if router has registration errors, including routes added since.
     KI_EXPORT explicit Server(const Router& router, ServerOptions options = {});
     KI_EXPORT explicit Server(const HostRouter& router, ServerOptions options = {});
     KI_EXPORT explicit Server(Handler handler, ServerOptions options = {});
 
-    // listen accepts connections on endpoint and returns the address in use, which names the port chosen when
-    // endpoint's is 0. Call it again to listen on several addresses.
+    // listen accepts connections on endpoint and returns the address in use, with the port chosen if endpoint's is 0.
+    // Call it again to listen on more addresses.
     [[nodiscard]] KI_EXPORT std::expected<asio::ip::tcp::endpoint, Error> listen(
         asio::any_io_executor executor, const asio::ip::tcp::endpoint& endpoint);
 
-    // shutdown stops accepting, closes idle connections and waits for requests in progress. When limit passes it
-    // cancels what is left, closes those connections and returns an error. A cancelled handler that has not
-    // returned yet still needs its executor, so keep that running until the application's own work is done.
+    // shutdown stops accepting connections and waits up to limit for requests in progress. It then cancels the rest and
+    // returns an error. Keep the executor running until cancelled handlers have returned.
     KI_EXPORT asio::awaitable<Result> shutdown(std::chrono::steady_clock::duration limit);
 
 private:

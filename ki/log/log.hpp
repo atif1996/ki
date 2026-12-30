@@ -20,16 +20,15 @@
 #include <variant>
 #include <vector>
 
-// ki::log is structured logging modelled on Go's log/slog: a Logger hands Records to a Sink, which formats
-// and writes them. Logging never throws; a sink that cannot write reports an error code and the record is
-// lost.
+// ki::log is structured logging, like Go's log/slog. A Logger passes each Record to a Sink, which writes it. Logging
+// never throws, and a record that cannot be written is lost.
 namespace ki::log {
 
 enum class Level : std::uint8_t { debug, info, warn, error };
 
 [[nodiscard]] KI_LOG_EXPORT std::string_view to_string(Level level) noexcept;
 
-// Value is an attribute value. Strings are borrowed for the duration of the logging call.
+// Value is the value of an attribute. It borrows strings, which must exist until the logging call returns.
 class Value {
 public:
     using Storage = std::variant<std::string_view, std::int64_t, std::uint64_t, double, bool>;
@@ -67,8 +66,7 @@ struct OwnedAttr {
 
 }  // namespace detail
 
-// Record is one log event. Its strings and attributes are borrowed: a sink that keeps a record past write
-// must copy it.
+// Record is one log event. It borrows its strings and attributes, so a sink that keeps it must copy them.
 struct Record {
     std::chrono::system_clock::time_point time{};
     Level level = Level::info;
@@ -76,8 +74,8 @@ struct Record {
     std::span<const Attr> attrs{};
 };
 
-// Sinks are exported whole so their vtables are visible to code that creates or derives from them.
-class KI_LOG_EXPORT Sink {
+// Sink writes log records. Derive from it to add a destination.
+class KI_LOG_EXPORT Sink {  // exported whole, for its vtable
 public:
     Sink() = default;
     Sink(const Sink&) = delete;
@@ -91,17 +89,17 @@ public:
     virtual std::error_code flush() noexcept { return {}; }
 };
 
-// Logger is a cheap, copyable handle: a sink, a minimum level and attributes bound with with(). A
-// default-constructed Logger discards everything.
+// Logger passes records at or above a minimum level to a sink. Copies share the sink. A default-constructed Logger
+// discards everything.
 class Logger {
 public:
     Logger() = default;
     KI_LOG_EXPORT explicit Logger(std::shared_ptr<Sink> sink, Level min_level = Level::info);
 
-    // with returns a logger that adds attrs to every record; this logger is unchanged.
+    // with returns a logger that also adds attrs to every record.
     [[nodiscard]] KI_LOG_EXPORT Logger with(std::initializer_list<Attr> attrs) const;
 
-    // enabled is checked before any record is built, so a disabled call costs one comparison.
+    // enabled reports whether a record at level would be written.
     [[nodiscard]] bool enabled(Level level) const noexcept {
         return sink_ && level >= min_level_ && sink_->enabled(level);
     }
@@ -127,7 +125,7 @@ private:
     std::shared_ptr<const std::vector<detail::OwnedAttr>> bound_{};
 };
 
-// Writer delivers formatted bytes; text and JSON sinks write one complete line per call.
+// Writer writes formatted bytes. The text and JSON sinks pass it one complete line per call.
 using Writer = std::function<std::error_code(std::string_view)>;
 
 // fd_writer writes to a file descriptor, such as 1 for stdout or 2 for stderr.
@@ -139,8 +137,7 @@ public:
     std::error_code write(const Record& /*record*/) noexcept override { return {}; }
 };
 
-// TextSink writes slog-style "time=... level=INFO msg=hello key=value" lines. Values that are empty or
-// contain spaces, quotes, '=' or control characters are quoted, with control characters escaped.
+// TextSink writes lines such as "time=... level=INFO msg=hello key=value". Values are quoted and escaped where needed.
 class KI_LOG_EXPORT TextSink final : public Sink {
 public:
     explicit TextSink(Writer writer);
@@ -160,9 +157,8 @@ private:
     Writer writer_{};
 };
 
-// AsyncSink hands records to a background thread, so a slow destination never blocks the caller. write
-// copies the record into a bounded queue; when the queue is full the record is dropped and counted.
-// Destruction writes every queued record before returning.
+// AsyncSink writes records on a background thread, so a slow destination does not block the caller. If its queue is
+// full, records are dropped and counted. The destructor writes what is queued.
 class KI_LOG_EXPORT AsyncSink final : public Sink {
 public:
     explicit AsyncSink(std::shared_ptr<Sink> inner, std::size_t capacity = 8192);
@@ -174,7 +170,7 @@ public:
 
     [[nodiscard]] bool enabled(Level level) const noexcept override { return inner_->enabled(level); }
     std::error_code write(const Record& record) noexcept override;
-    // flush waits until every record queued so far has been written and the inner sink flushed.
+    // flush waits until every queued record is written and the inner sink is flushed.
     std::error_code flush() noexcept override;
     [[nodiscard]] std::uint64_t dropped() const noexcept;
 

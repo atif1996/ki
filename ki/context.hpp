@@ -42,9 +42,8 @@ consteval std::uint64_t fnv1a(std::string_view text) noexcept {
 
 }  // namespace detail
 
-// ContextKey names a typed per-request value. Keys are identified by name rather than address, so a key
-// declared inline in a header is the same key in every shared library; prefix the name with the owning
-// project ("myapp.user") to avoid collisions. ki's own keys use the "ki." prefix.
+// ContextKey names a typed value in a Context. Keys with the same name are the same key, so start names with your
+// project's, as in "myapp.user". "ki." is reserved.
 template <typename T>
 class ContextKey {
     static_assert(std::is_object_v<T> && !std::is_const_v<T>, "context values must be non-const object types");
@@ -68,12 +67,11 @@ enum class CancelCause : std::uint8_t {
     server_stopping,  // Server::shutdown reached its deadline
 };
 
-// Context is a request's typed values, deadline and cancellation, as Go's context.Context. Reading a value with a
-// key of a different type than it was stored with reports it as absent; the value is never reinterpreted.
+// Context holds a request's values, deadline and cancellation, like Go's context.Context. A value read with a key of
+// another type is absent.
 //
-// Cancellation reaches whatever the handler is awaiting by itself, as an error equal to std::errc::operation_canceled.
-// Work that does not await, such as a loop on another thread, checks a copy of stop_token(). Apart from that token, a
-// Context is used only from its request's coroutine.
+// On cancellation, what the handler awaits fails with an error equal to std::errc::operation_canceled. Work on another
+// thread must check a copy of stop_token(). Use the rest only from the request's coroutine.
 class Context {
 private:
     struct Holder {
@@ -157,15 +155,15 @@ public:
 
     [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
 
-    // deadline is when the request's work will be cancelled, if there is such a time.
+    // deadline returns when the request will be cancelled, if there is such a time.
     [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> deadline() const noexcept {
         return current_.deadline;
     }
 
-    // cause is why the work was cancelled, or empty while it may go on.
+    // cause returns why the request was cancelled, or nothing if it was not.
     [[nodiscard]] std::optional<CancelCause> cause() const noexcept { return current_.cause; }
 
-    // stop_token is asked to stop when the work is cancelled. Copies may be used from any thread.
+    // stop_token returns a token that is stopped on cancellation. Copies may be used from any thread.
     [[nodiscard]] std::stop_token stop_token() const {
         auto& stop = current_.stop;
         if (!stop.stop_possible()) {
@@ -177,8 +175,7 @@ public:
         return stop.get_token();
     }
 
-    // cancel records cause, unless there is one already, and asks stop tokens to stop. The server calls it along with
-    // cancelling what the handler awaits.
+    // cancel records cause, unless there is one, and stops the tokens. It does not cancel what the handler awaits.
     void cancel(CancelCause cause) { cancel_limit(0, cause); }
 
 private:

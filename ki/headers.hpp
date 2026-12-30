@@ -15,12 +15,11 @@ namespace ki {
 // valid_header_name reports whether name is a non-empty RFC 9110 token.
 KI_EXPORT bool valid_header_name(std::string_view name) noexcept;
 
-// valid_header_value reports whether value holds only visible characters, spaces, tabs and obs-text. CR, LF,
-// NUL and the other control characters are rejected because they allow header injection.
+// valid_header_value reports whether value has no control characters other than tabs.
 KI_EXPORT bool valid_header_value(std::string_view value) noexcept;
 
-// Headers is an ordered multimap of header fields with case-insensitive names. add keeps the values a name already has,
-// as Set-Cookie needs, and set replaces them. Both validate their input and change nothing when they fail.
+// Headers is an ordered list of header fields with case-insensitive names. add keeps the values a name has, and set
+// replaces them. Both fail and change nothing if name or value is invalid.
 class Headers {
 public:
     struct Field {
@@ -29,7 +28,7 @@ public:
     };
 
     Headers() = default;
-    // The fields of a list are not validated here; Response::set_headers refuses invalid ones.
+    // The constructor does not validate fields. Response::set_headers refuses invalid ones.
     Headers(std::initializer_list<Field> fields) : fields_{fields} {}
 
     [[nodiscard]] KI_EXPORT Result add(std::string_view name, std::string_view value);
