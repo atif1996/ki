@@ -16,8 +16,7 @@ re-exports headers cannot be used beside them. Supporting both ways would double
 - **Private code that needs tests is in modules of its own, `ki.detail.*`,** which are not installed.
 - **ki's libraries are all static or all shared,** so a program holds one copy of Asio.
 - **Clang 21 is the supported compiler on Linux. GCC 15 is built and tested, but experimental.**
-- **Asio's functions are part of the module, so that they are inlined.** GCC crashes on that, so with it they are
-  compiled once, apart from the module.
+- **Asio's functions are part of the module, so that they are inlined.**
 
 ## Alternatives considered
 
@@ -25,7 +24,7 @@ re-exports headers cannot be used beside them. Supporting both ways would double
 |---|---|
 | Headers only | Every file that uses ki compiles Asio again. |
 | Headers, and modules that re-export them | Fails to link with GCC when a program does both. |
-| Asio's functions compiled apart from the module everywhere | Costs about 3% more instructions for each request. |
+| Asio's functions compiled apart from the module | Costs about 3% more instructions for each request. |
 
 ## Consequences
 
@@ -33,4 +32,6 @@ re-exports headers cannot be used beside them. Supporting both ways would double
 - ki and its users need CMake 4.4, Ninja and CMake's experimental support for `import std;`.
 - The Conan package installs ki's own CMake configuration, since the files Conan generates do not describe modules.
 - An application that needs a part of Asio that `ki.asio` does not export must ask for it.
+- With GCC, Asio's own calls to `memcpy` and `snprintf` go without glibc's overflow checks (`_FORTIFY_SOURCE`), which
+  Ubuntu turns on by default, because GCC crashes when a module exports them. ki's other code keeps the checks.
 - GCC 15.2 does not destroy the Asio members of a class whose destructor is in another file, and gives no warning.

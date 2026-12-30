@@ -2,6 +2,21 @@
 // GCC, a file cannot both include Asio and import a module that does.
 module;
 
+#if defined(__GNUC__) && !defined(__clang__)
+// GCC 15 crashes when a module exports code that uses glibc's overflow-checked memcpy and snprintf, which Ubuntu turns
+// on by default.
+#undef _FORTIFY_SOURCE
+// It also refuses exported code that uses glibc's macros for these, so Asio gets the functions.
+#include <netinet/in.h>
+#undef htonl
+#undef htons
+#undef ntohl
+#undef ntohs
+#elif defined(_MSC_VER)
+// "exported name has internal linkage": Asio's constants, such as asio::detached, are not inline.
+#pragma warning(disable : 5304)
+#endif
+
 #include <asio/any_io_executor.hpp>
 #include <asio/as_tuple.hpp>
 #include <asio/awaitable.hpp>
