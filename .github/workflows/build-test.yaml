@@ -198,10 +198,89 @@ jobs:
           cmake --build --preset vcpkg-release
           ctest --preset vcpkg-release
 
-  # Branch protection requires this one check by its job name. Every other job belongs in needs.
+  # How much of ki the tests run, next to the same for main. It informs, and fails only if the tests do.
+  coverage:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read  # to find main's measurement
+    env:
+      CC: clang-21
+      CXX: clang++-21
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Conan and the compiler
+        run: |
+          pip install "conan>=2.33,<3"
+          sudo apt-get update && sudo apt-get install -y clang-21 libclang-rt-21-dev llvm-21
+          conan profile detect --force
+      # Shared, so that code no test links counts as not run.
+      - name: Build and test
+        env:
+          LLVM_PROFILE_FILE: ${{ github.workspace }}/build/profiles/%4m.profraw
+        run: >
+          conan build . -s compiler.cppstd=23 -o "&:shared=True" --build=missing
+          -c '&:tools.build:cxxflags=["-fprofile-instr-generate", "-fcoverage-mapping"]'
+          -c '&:tools.build:exelinkflags=["-fprofile-instr-generate"]'
+          -c '&:tools.build:sharedlinkflags=["-fprofile-instr-generate"]'
+      - name: Measure
+        run: |
+          mkdir coverage
+          python scripts/coverage.py measure --build build/Release --profiles build/profiles --output coverage/coverage.json
+      - name: Find main's measurement
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A fork can have a branch called main too, so the artifact must come from this repository's.
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-main&per_page=100" --jq \
+            '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main"
+              and .workflow_run.head_repository_id == .workflow_run.repository_id)] | max_by(.created_at) | .id // empty')
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > main.zip
+            unzip -q main.zip coverage.json -d main
+          fi
+      - name: Compare with main
+        if: github.event_name == 'pull_request'
+        run: |
+          python scripts/coverage.py report --current coverage/coverage.json --baseline main/coverage.json \
+            --output coverage/coverage.md
+          cat coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.ref == 'refs/heads/main' && 'coverage-main' || 'coverage' }}
+          path: coverage/
+
+  # Apart from the coverage job, so that the job that may write to the pull request runs none of its code. Pull requests
+  # from forks and Dependabot cannot be given that right; theirs is in the run's summary. Not in needs below, because it
+  # is skipped for them and on main.
+  coverage-comment:
+    if: >-
+      github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    needs: coverage
+    runs-on: ubuntu-26.04
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage
+      - name: Write or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh pr comment ${{ github.event.pull_request.number }} --repo "$GITHUB_REPOSITORY"
+          --edit-last --create-if-none --body-file coverage.md
+
+  # Branch protection requires this one check by its job name. Every other job but
+  # coverage-comment belongs in needs.
   build-and-test:
     if: always()  # a skipped check would count as passed
-    needs: [build, modules, sanitizers, threads-and-fuzzing, checks, vcpkg]
+    needs: [build, modules, sanitizers, threads-and-fuzzing, coverage, checks, vcpkg]
     runs-on: ubuntu-26.04
     env:
       RESULTS: ${{ toJSON(needs) }}

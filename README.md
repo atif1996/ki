@@ -373,6 +373,9 @@ python3 scripts/ci_checks.py deps         # no forbidden dependencies
 python3 scripts/ci_checks.py consumers --deps build/Release/generators --shared
 ```
 
+CI measures how much of ki the tests run, and comments on each pull request with the share before and after it.
+`scripts/coverage.py` reads the measurement and writes the comment.
+
 ## License
 
 ki is licensed under the [Mozilla Public License 2.0](LICENSE): changes to ki's own files must be
