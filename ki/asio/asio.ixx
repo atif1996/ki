@@ -1,5 +1,10 @@
 // ki.asio is the parts of Asio that ki and its handlers use, under their own names. Nothing else includes Asio: with
 // GCC, a file cannot both include Asio and import a module that does.
+//
+// GCC 15 also crashes when a module exports code that uses glibc's overflow-checked functions (_FORTIFY_SOURCE), such
+// as memcpy and snprintf. Ubuntu's GCC uses them by default, and Asio's inline code calls them. So with GCC, asio.cpp
+// compiles Asio's own code apart from the module. With the CMake option KI_GCC_INLINE_ASIO it stays inline, and this
+// module is compiled without the checks.
 module;
 
 #if defined(__GNUC__) && !defined(__clang__) && !defined(ASIO_SEPARATE_COMPILATION)
