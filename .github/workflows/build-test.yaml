@@ -84,6 +84,7 @@ jobs:
         run: |
           mkdir coverage
           python scripts/coverage.py measure --build build/Release --profiles build/profiles --output coverage/coverage.json
+          python scripts/coverage.py badge --current coverage/coverage.json --output coverage/badge.json
       - name: Find main's coverage
         if: env.COVERAGE == 'true' && github.event_name == 'pull_request'
         env:
@@ -258,7 +259,34 @@ jobs:
           cmake --build --preset vcpkg-release
           ctest --preset vcpkg-release
 
-  # Branch protection requires this one check by its job name. Every other job belongs in needs.
+  # The README's coverage badge reads badge.json from the badges branch, which holds only that file and one commit. A
+  # job of its own, so that nothing the build runs can write to the repository.
+  coverage-badge:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-main
+          path: coverage
+      - name: Publish the badge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q -b badges badges
+          cp coverage/badge.json badges/
+          cd badges
+          git add badge.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Coverage of $GITHUB_SHA"
+          git -c credential.helper='!gh auth git-credential' push -q --force \
+            "https://github.com/$GITHUB_REPOSITORY.git" badges
+
+  # Branch protection requires this one check by its job name. Every other job belongs in needs, except coverage-badge,
+  # which runs only on main.
   build-and-test:
     if: always()  # a skipped check would count as passed
     needs: [build, modules, sanitizers, threads-and-fuzzing, checks, vcpkg]

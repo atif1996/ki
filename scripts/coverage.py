@@ -4,6 +4,7 @@
 Subcommands:
     measure  read the profiles of an instrumented test run, and write the lines covered in each file of ki/ as JSON.
     report   write a measurement as Markdown, next to main's if there is one.
+    badge    write a measurement as the JSON that shields.io makes the README's badge from.
 """
 
 import argparse
@@ -93,6 +94,15 @@ def report(args):
     return 0
 
 
+def badge(args):
+    """Write the total for https://shields.io/badges/endpoint-badge."""
+    share = percent(total(json.loads(Path(args.current).read_text())["files"]))
+    color = "brightgreen" if share >= 90 else "yellow" if share >= 75 else "red"
+    Path(args.output).write_text(json.dumps(
+        {"schemaVersion": 1, "label": "coverage", "message": f"{share:.1f}%", "color": color}))
+    return 0
+
+
 def main():
     """Parse arguments and dispatch to the selected subcommand."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -109,6 +119,10 @@ def main():
     reporting.add_argument("--baseline", required=True, help="main's measurement; it may be missing")
     reporting.add_argument("--output", required=True)
     reporting.set_defaults(func=report)
+    badging = sub.add_parser("badge")
+    badging.add_argument("--current", required=True)
+    badging.add_argument("--output", required=True)
+    badging.set_defaults(func=badge)
     args = parser.parse_args()
     return args.func(args)
 
