@@ -366,7 +366,7 @@ dependencies.
 ## Repository checks
 
 ```sh
-git ls-files '*.cpp' '*.ixx' | xargs clang-format --dry-run --Werror   # CI pins clang-format 22.1.8
+git ls-files '*.cpp' '*.cppm' '*.ixx' | xargs clang-format --dry-run --Werror   # CI pins clang-format 22.1.8
 python3 scripts/ci_checks.py policy       # what library code may not use, such as throw
 python3 scripts/ci_checks.py versions     # CMakeLists.txt, vcpkg.json and the Conan recipe agree
 python3 scripts/ci_checks.py deps         # no forbidden dependencies

@@ -136,7 +136,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y clang-21 clang-tools-21 clang-tidy-21
           conan profile detect --force
       - name: Formatting
-        run: git ls-files '*.cpp' '*.ixx' | xargs clang-format --dry-run --Werror
+        run: git ls-files '*.cpp' '*.cppm' '*.ixx' | xargs clang-format --dry-run --Werror
       - name: Policy
         run: python scripts/ci_checks.py policy
       - name: Versions

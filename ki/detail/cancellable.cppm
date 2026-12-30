@@ -8,7 +8,7 @@ namespace ki::detail {
 
 // Ended is how a handler ended: with its result, or with an exception.
 struct Ended {
-    std::exception_ptr exception{};
+    std::exception_ptr exception{};  // NOLINT(bugprone-throw-keyword-missing): a member, not a forgotten throw
     Result result{};
 };
 

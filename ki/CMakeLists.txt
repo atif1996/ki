@@ -35,7 +35,8 @@ ki_add_private_modules(ki_detail
   DEPS ki_detail_strings ki::asio ki::http llhttp::llhttp)
 
 # The main library: the HTTP types, the router and the server. Sub-directories with their own CMakeLists.txt are
-# separate libraries. PRIVATE_MODULES are the private code that uses this library's own types, such as Request.
+# separate libraries. PRIVATE_MODULES are the private code that uses this library's own types, such as Request. They
+# end in .cppm because MSVC takes every .ixx file for an interface.
 ki_add_library(ki
   MODULES
     body_limit.ixx
@@ -56,10 +57,10 @@ ki_add_library(ki
     transport.ixx
   GENERATED_MODULES "${PROJECT_BINARY_DIR}/ki/version.ixx"
   PRIVATE_MODULES
-    detail/cancellable.ixx
-    detail/connection.ixx
-    detail/context_limits.ixx
-    detail/tree.ixx
+    detail/cancellable.cppm
+    detail/connection.cppm
+    detail/context_limits.cppm
+    detail/tree.cppm
   SOURCES
     body_limit.cpp
     detail/cancellable.cpp

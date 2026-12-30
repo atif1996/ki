@@ -17,7 +17,7 @@ struct Recorded {
     std::uint64_t bytes_written = 0;
     // result is what the handler returned. It is meaningful only if exception is empty.
     Result result{};
-    std::exception_ptr exception{};
+    std::exception_ptr exception{};  // NOLINT(bugprone-throw-keyword-missing): a member, not a forgotten throw
 };
 
 // make_request returns a request with an in-memory body, for use with Recorder.
