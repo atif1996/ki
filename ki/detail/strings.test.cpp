@@ -1,11 +1,7 @@
-module;
-
 #include <catch2/catch_test_macros.hpp>
 
-module ki;
-
 import std;
-import :detail.strings;
+import ki.detail.strings;
 
 using ki::detail::ascii_lower;
 using ki::detail::equals_ignore_case;

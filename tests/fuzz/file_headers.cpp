@@ -1,15 +1,11 @@
 // Fuzzes the readers of the headers that files are served by: any input is read or refused, and a range read lies
 // within the file (REQ-KISERVE-013).
 
-module;
-
 #include <stdint.h>
 
-module ki;
-
 import std;
-import :detail.byte_range;
-import :detail.http_date;
+import ki.detail.byte_range;
+import ki.detail.http_date;
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     std::uint64_t length = 0;

@@ -1,7 +1,7 @@
 # Tests that are not tied to one source file. Unit tests live next to the code they test, as <name>.test.cpp.
 # tests/consumer is a separate project, built against an installed package.
 
-# support: modules the tests share. The folder is apart because tests of ki's private code cannot link ki::ki.
+# support: modules the tests share.
 foreach(support IN ITEMS folder:temporary_folder router:router_support server:server_support)
   string(REPLACE ":" ";" support "${support}")
   list(GET support 0 name)

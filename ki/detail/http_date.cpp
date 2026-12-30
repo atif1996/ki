@@ -1,8 +1,7 @@
-module ki;
+module ki.detail.http_date;
 
 import std;
-import :detail.http_date;
-import :detail.strings;
+import ki.detail.strings;
 
 namespace ki::detail {
 namespace {

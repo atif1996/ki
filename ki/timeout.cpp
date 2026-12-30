@@ -3,7 +3,7 @@ module ki;
 import std;
 import :detail.cancellable;
 import :detail.context_limits;
-import :detail.deadline;
+import ki.detail.deadline;
 
 namespace ki {
 namespace {

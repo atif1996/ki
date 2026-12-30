@@ -1,12 +1,47 @@
 configure_file("${PROJECT_SOURCE_DIR}/cmake/version.ixx.in" "${PROJECT_BINARY_DIR}/ki/version.ixx" @ONLY)
 
-set(ki_modules
+add_subdirectory(asio)
+
+# ki_add_private_modules(<target> MODULES <files> [SOURCES <files>] [DEPS <targets>]) compiles modules that are part of
+# the libraries that link the target, but are not installed: tests can import them and applications cannot. Link it as
+# $<BUILD_LOCAL_INTERFACE:target>, so that the installed package does not name it.
+function(ki_add_private_modules target)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "MODULES;SOURCES;DEPS")
+  add_library(${target} OBJECT ${arg_SOURCES})
+  target_sources(${target} PUBLIC FILE_SET CXX_MODULES BASE_DIRS "${PROJECT_SOURCE_DIR}" FILES ${arg_MODULES})
+  target_link_libraries(${target} PUBLIC ${arg_DEPS})
+  set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  ki_target_warnings(${target})
+endfunction()
+
+# Apart from the other private modules because ki.http uses it, and they use ki.http.
+ki_add_private_modules(ki_detail_strings MODULES detail/strings.ixx)
+add_subdirectory(http)
+ki_add_private_modules(ki_detail
+  MODULES
+    detail/byte_range.ixx
+    detail/deadline.ixx
+    detail/http1_parser.ixx
+    detail/http_date.ixx
+    detail/media_type.ixx
+    detail/regular_file.ixx
+    detail/run_on.ixx
+  SOURCES
+    detail/byte_range.cpp
+    detail/http1_parser.cpp
+    detail/http_date.cpp
+    detail/media_type.cpp
+    detail/regular_file.cpp
+  DEPS ki_detail_strings ki::asio ki::http llhttp::llhttp)
+
+# The main library: the HTTP types, the router and the server. Sub-directories with their own CMakeLists.txt are
+# separate libraries. PRIVATE_MODULES are the private code that uses this library's own types, such as Request.
+ki_add_library(ki
+  MODULES
     body_limit.ixx
     context.ixx
-    error.ixx
     files.ixx
     handler.ixx
-    headers.ixx
     ki.ixx
     mime.ixx
     query.ixx
@@ -16,37 +51,21 @@ set(ki_modules
     route_context.ixx
     router.ixx
     server.ixx
-    status.ixx
     strip_prefix.ixx
     timeout.ixx
     transport.ixx
-    url.ixx)
-set(ki_generated_modules "${PROJECT_BINARY_DIR}/ki/version.ixx")
-set(ki_private_modules
-    detail/byte_range.ixx
+  GENERATED_MODULES "${PROJECT_BINARY_DIR}/ki/version.ixx"
+  PRIVATE_MODULES
     detail/cancellable.ixx
     detail/connection.ixx
     detail/context_limits.ixx
-    detail/deadline.ixx
-    detail/http1_parser.ixx
-    detail/http_date.ixx
-    detail/media_type.ixx
-    detail/regular_file.ixx
-    detail/run_on.ixx
-    detail/strings.ixx
-    detail/tree.ixx)
-set(ki_sources
+    detail/tree.ixx
+  SOURCES
     body_limit.cpp
-    detail/byte_range.cpp
     detail/cancellable.cpp
     detail/connection.cpp
-    detail/http1_parser.cpp
-    detail/http_date.cpp
-    detail/media_type.cpp
-    detail/regular_file.cpp
     detail/tree.cpp
     files.cpp
-    headers.cpp
     host_router.cpp
     query.cpp
     redirect.cpp
@@ -55,63 +74,44 @@ set(ki_sources
     route_context.cpp
     router.cpp
     server.cpp
-    status.cpp
     strip_prefix.cpp
     timeout.cpp
-    url.cpp
-    version.cpp)
-
-# The main library: the HTTP types, the router and the server. Sub-directories with their own CMakeLists.txt are
-# separate libraries; detail/ holds this library's private modules and sources.
-ki_add_library(ki
-  MODULES ${ki_modules}
-  GENERATED_MODULES ${ki_generated_modules}
-  PRIVATE_MODULES ${ki_private_modules}
-  SOURCES ${ki_sources}
+    version.cpp
   TESTS
     context.test.cpp
     files.test.cpp
-    headers.test.cpp
+    http/url.test.cpp
     query.test.cpp
     response.test.cpp
     timeout.test.cpp
-    url.test.cpp
     version.test.cpp
-  PUBLIC_DEPS ki::asio
-  PRIVATE_DEPS llhttp::llhttp re2::re2
+  PUBLIC_DEPS ki::asio ki::http
+  PRIVATE_DEPS
+    $<BUILD_LOCAL_INTERFACE:ki_detail>
+    $<BUILD_LOCAL_INTERFACE:ki_detail_strings>
+    llhttp::llhttp
+    re2::re2
   TEST_DEPS ki::test ki_testing_folder)
 
-# ki_embed compiles ki into target, for tests of its private code: only module ki itself can import its private
-# partitions. Such a target must not link ki::ki or ki::test as well.
-set(embedded_modules ${ki_modules} ${ki_private_modules})
-list(TRANSFORM embedded_modules PREPEND "${PROJECT_SOURCE_DIR}/ki/")
-list(TRANSFORM ki_sources PREPEND "${PROJECT_SOURCE_DIR}/ki/" OUTPUT_VARIABLE embedded_sources)
-set_property(GLOBAL PROPERTY ki_embedded_modules
-  ${embedded_modules} "${PROJECT_SOURCE_DIR}/tests/support/parser_support.ixx")
-set_property(GLOBAL PROPERTY ki_embedded_sources ${embedded_sources})
-function(ki_embed target)
-  get_property(modules GLOBAL PROPERTY ki_embedded_modules)
-  get_property(sources GLOBAL PROPERTY ki_embedded_sources)
-  target_sources(${target} PRIVATE ${sources}
-    PRIVATE FILE_SET CXX_MODULES BASE_DIRS "${PROJECT_SOURCE_DIR}" FILES ${modules}
-    PRIVATE FILE_SET generated_modules TYPE CXX_MODULES BASE_DIRS "${PROJECT_BINARY_DIR}" FILES
-      "${PROJECT_BINARY_DIR}/ki/version.ixx")
-  target_link_libraries(${target} PRIVATE ki::asio llhttp::llhttp re2::re2)
-endfunction()
-
+if(KI_BUILD_TESTS OR KI_BUILD_FUZZERS)
+  add_library(ki_testing_parser STATIC)
+  target_sources(ki_testing_parser PUBLIC FILE_SET CXX_MODULES
+    BASE_DIRS "${PROJECT_SOURCE_DIR}" FILES "${PROJECT_SOURCE_DIR}/tests/support/parser_support.ixx")
+  target_link_libraries(ki_testing_parser PUBLIC ki_detail)
+  ki_target_warnings(ki_testing_parser)
+endif()
 if(KI_BUILD_TESTS)
-  add_executable(ki_private_tests
+  add_executable(ki_detail_tests
     detail/byte_range.test.cpp
-    detail/context_limits.test.cpp
     detail/http1_parser.test.cpp
     detail/http_date.test.cpp
     detail/regular_file.test.cpp
     detail/run_on.test.cpp
     detail/strings.test.cpp)
-  ki_embed(ki_private_tests)
-  target_link_libraries(ki_private_tests PRIVATE ki_testing_folder Catch2::Catch2WithMain)
-  ki_target_warnings(ki_private_tests)
-  catch_discover_tests(ki_private_tests DISCOVERY_MODE PRE_TEST)
+  target_link_libraries(ki_detail_tests PRIVATE
+    ki_detail ki_detail_strings ki_testing_folder ki_testing_parser Catch2::Catch2WithMain)
+  ki_target_warnings(ki_detail_tests)
+  catch_discover_tests(ki_detail_tests DISCOVERY_MODE PRE_TEST)
 endif()
 
 ki_coroutine_sources(
@@ -129,6 +129,5 @@ if(WIN32)
   target_link_libraries(ki PUBLIC ws2_32 mswsock)
 endif()
 
-add_subdirectory(asio)
 add_subdirectory(log)
 add_subdirectory(test)

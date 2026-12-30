@@ -1,7 +1,7 @@
 module ki;
 
 import std;
-import :detail.strings;
+import ki.detail.strings;
 import :detail.tree;
 
 namespace ki {

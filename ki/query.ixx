@@ -1,7 +1,7 @@
 export module ki:query;
 
 import std;
-import :error;
+import ki.http;
 
 export namespace ki {
 

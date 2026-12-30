@@ -1,7 +1,7 @@
 module ki;
 
 import std;
-import :detail.media_type;
+import ki.detail.media_type;
 
 namespace ki {
 

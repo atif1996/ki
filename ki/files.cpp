@@ -7,11 +7,11 @@ module;
 module ki;
 
 import std;
-import :detail.byte_range;
-import :detail.http_date;
-import :detail.regular_file;
-import :detail.run_on;
-import :detail.strings;
+import ki.detail.byte_range;
+import ki.detail.http_date;
+import ki.detail.regular_file;
+import ki.detail.run_on;
+import ki.detail.strings;
 import :detail.tree;
 
 namespace ki {

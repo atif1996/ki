@@ -2,9 +2,7 @@ export module ki:transport;
 
 import std;
 import ki.asio;
-import :error;
-import :headers;
-import :status;
+import ki.http;
 
 export namespace ki::detail {
 

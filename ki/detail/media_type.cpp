@@ -1,8 +1,7 @@
-module ki;
+module ki.detail.media_type;
 
 import std;
-import :detail.media_type;
-import :detail.strings;
+import ki.detail.strings;
 
 namespace ki::detail {
 namespace {

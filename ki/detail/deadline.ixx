@@ -1,8 +1,8 @@
-module ki:detail.deadline;
+export module ki.detail.deadline;
 
 import std;
 
-namespace ki::detail {
+export namespace ki::detail {
 
 // deadline_after is limit from now, or the last possible time when limit reaches past it.
 [[nodiscard]] inline std::chrono::steady_clock::time_point deadline_after(

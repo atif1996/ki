@@ -1,8 +1,8 @@
-module ki:detail.strings;
+export module ki.detail.strings;
 
 import std;
 
-namespace ki::detail {
+export namespace ki::detail {
 
 // sub is std::string_view::substr without exceptions: a position or count past the end is clamped, as
 // std::views::drop and std::views::take do. Those would serve, but they are not noexcept in libc++ or

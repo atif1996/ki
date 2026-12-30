@@ -1,9 +1,9 @@
-module ki:detail.run_on;
+export module ki.detail.run_on;
 
 import std;
 import ki.asio;
 
-namespace ki::detail {
+export namespace ki::detail {
 
 // run_on runs a blocking function on executor and waits for it, even when cancelled; what the function throws reaches
 // the caller. The strand keeps a cancellation, which Asio delivers through the same executor, from running at the same

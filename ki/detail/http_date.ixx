@@ -1,8 +1,8 @@
-module ki:detail.http_date;
+export module ki.detail.http_date;
 
 import std;
 
-namespace ki::detail {
+export namespace ki::detail {
 
 // http_date formats time as HTTP headers do, such as "Sun, 06 Nov 1994 08:49:37 GMT".
 [[nodiscard]] std::string http_date(std::chrono::sys_seconds time);

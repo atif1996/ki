@@ -2,10 +2,8 @@ export module ki:response;
 
 import std;
 import ki.asio;
-import :error;
-import :headers;
+import ki.http;
 import :mime;
-import :status;
 import :transport;
 
 // KI_LIFETIMEBOUND makes Clang warn when a call's result outlives this argument.

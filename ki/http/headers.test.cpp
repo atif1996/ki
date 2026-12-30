@@ -2,7 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 import std;
-import ki;
+import ki.http;
 
 using namespace std::string_view_literals;
 

@@ -2,13 +2,12 @@ module;
 
 #include <llhttp.h>
 
-module ki:detail.http1_parser;
+export module ki.detail.http1_parser;
 
 import std;
-import :headers;
-import :status;
+import ki.http;
 
-namespace ki::detail {
+export namespace ki::detail {
 
 struct ParserLimits {
     std::size_t max_header_bytes = 0;

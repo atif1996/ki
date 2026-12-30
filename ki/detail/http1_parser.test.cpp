@@ -1,12 +1,9 @@
-module;
-
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-module ki;
-
 import std;
-import :testing.parser;
+import ki.http;
+import ki.testing.parser;
 
 namespace {
 

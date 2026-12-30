@@ -2,7 +2,7 @@ module ki;
 
 import std;
 import :detail.connection;
-import :detail.deadline;
+import ki.detail.deadline;
 
 namespace ki {
 namespace {

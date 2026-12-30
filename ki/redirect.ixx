@@ -2,10 +2,9 @@ export module ki:redirect;
 
 import std;
 import ki.asio;
-import :error;
+import ki.http;
 import :request;
 import :response;
-import :status;
 
 export namespace ki {
 

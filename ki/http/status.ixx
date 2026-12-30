@@ -1,4 +1,4 @@
-export module ki:status;
+export module ki.http:status;
 
 import std;
 

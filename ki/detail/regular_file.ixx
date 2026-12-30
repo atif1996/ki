@@ -1,8 +1,8 @@
-module ki:detail.regular_file;
+export module ki.detail.regular_file;
 
 import std;
 
-namespace ki::detail {
+export namespace ki::detail {
 
 // FileVersion tells one state of a file from another.
 struct FileVersion {

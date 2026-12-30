@@ -1,13 +1,9 @@
 // libFuzzer target for the HTTP parser: no input may crash it, and how input is split must not change what it means.
 
-module;
-
 #include <stdint.h>
 
-module ki;
-
 import std;
-import :testing.parser;
+import ki.testing.parser;
 
 namespace {
 

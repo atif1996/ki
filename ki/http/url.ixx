@@ -1,4 +1,4 @@
-export module ki:url;
+export module ki.http:url;
 
 import std;
 import :error;

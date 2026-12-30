@@ -1,9 +1,9 @@
-module ki:detail.media_type;
+export module ki.detail.media_type;
 
 import std;
-import :error;
+import ki.http;
 
-namespace ki::detail {
+export namespace ki::detail {
 
 // media_type returns the lowercased type/subtype of a Content-Type value after checking its parameters, as
 // Go's mime.ParseMediaType does; an empty parameter value is an error.

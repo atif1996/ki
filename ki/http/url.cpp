@@ -1,7 +1,8 @@
-module ki;
+module ki.http;
 
 import std;
-import :detail.strings;
+import ki.asio;
+import ki.detail.strings;
 
 namespace ki::url {
 namespace {

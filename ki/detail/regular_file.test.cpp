@@ -1,11 +1,7 @@
-module;
-
 #include <catch2/catch_test_macros.hpp>
 
-module ki;
-
 import std;
-import :detail.regular_file;
+import ki.detail.regular_file;
 import ki.testing.folder;
 
 namespace {

@@ -1,4 +1,4 @@
-module ki;
+module ki.http;
 
 import std;
 

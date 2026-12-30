@@ -1,11 +1,10 @@
-module ki:testing.parser;
+export module ki.testing.parser;
 
 import std;
-import :detail.http1_parser;
-import :headers;
-import :status;
+import ki.detail.http1_parser;
+import ki.http;
 
-namespace ki::testing {
+export namespace ki::testing {
 
 inline constexpr detail::ParserLimits parser_limits{
     .max_header_bytes = 1024, .max_header_count = 20, .max_target = 256};

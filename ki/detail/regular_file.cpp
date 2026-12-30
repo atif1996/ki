@@ -12,10 +12,9 @@ module;
 #include <cerrno>
 #endif
 
-module ki;
+module ki.detail.regular_file;
 
 import std;
-import :detail.regular_file;
 
 namespace ki::detail {
 

@@ -1,11 +1,8 @@
-module;
-
 #include <catch2/catch_test_macros.hpp>
 
-module ki;
-
 import std;
-import :detail.run_on;
+import ki.asio;
+import ki.detail.run_on;
 
 using ki::detail::run_on;
 

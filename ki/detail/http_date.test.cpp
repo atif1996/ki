@@ -1,11 +1,7 @@
-module;
-
 #include <catch2/catch_test_macros.hpp>
 
-module ki;
-
 import std;
-import :detail.http_date;
+import ki.detail.http_date;
 
 using namespace std::chrono_literals;
 using ki::detail::http_date;

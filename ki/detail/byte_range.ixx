@@ -1,8 +1,8 @@
-module ki:detail.byte_range;
+export module ki.detail.byte_range;
 
 import std;
 
-namespace ki::detail {
+export namespace ki::detail {
 
 // ByteRange is what a Range header asks for of a body of known size.
 struct ByteRange {

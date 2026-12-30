@@ -1,4 +1,4 @@
-export module ki:headers;
+export module ki.http:headers;
 
 import std;
 import :error;

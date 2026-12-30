@@ -2,7 +2,7 @@ module ki:detail.connection;
 
 import std;
 import ki.asio;
-import :detail.http1_parser;
+import ki.detail.http1_parser;
 import :request;
 import :response;
 import :server;

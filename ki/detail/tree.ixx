@@ -1,7 +1,7 @@
 module ki:detail.tree;
 
 import std;
-import :error;
+import ki.http;
 import :handler;
 
 extern "C++" {  // RE2 belongs to its own library, not to this module

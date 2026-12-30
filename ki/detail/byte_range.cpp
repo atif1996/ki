@@ -1,8 +1,7 @@
-module ki;
+module ki.detail.byte_range;
 
 import std;
-import :detail.byte_range;
-import :detail.strings;
+import ki.detail.strings;
 
 namespace ki::detail {
 namespace {

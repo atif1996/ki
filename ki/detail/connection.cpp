@@ -3,9 +3,9 @@ module ki;
 import std;
 import :detail.connection;
 import :detail.cancellable;
-import :detail.deadline;
-import :detail.http_date;
-import :detail.strings;
+import ki.detail.deadline;
+import ki.detail.http_date;
+import ki.detail.strings;
 
 namespace ki::detail {
 namespace {

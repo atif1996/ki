@@ -93,3 +93,23 @@ TEST_CASE("cancelling stops tokens taken before and after, for the first cause g
     other.cancel(ki::CancelCause::deadline_passed);
     REQUIRE(other.stop_token().stop_requested());
 }
+
+TEST_CASE("a request's context keeps its deadline and cancellation when moved", "[REQ-KISERVE-022]") {
+    auto request = ki::test::make_request("GET", "/");
+    const auto token = request.context().stop_token();
+    bool ran = false;
+    const ki::Handler handler =
+        ki::timeout(std::chrono::hours{1})([&](ki::Request& req, ki::Response&) -> asio::awaitable<ki::Result> {
+            const auto deadline = req.context().deadline();
+            REQUIRE(deadline.has_value());
+            ki::Context moved{std::move(req.context())};
+            REQUIRE(moved.deadline() == deadline);
+            moved.cancel(ki::CancelCause::client_left);
+            REQUIRE(token.stop_requested());
+            req.context() = std::move(moved);
+            ran = true;
+            co_return ki::Result{};
+        });
+    (void)ki::test::Recorder::run(handler, request);
+    REQUIRE(ran);
+}

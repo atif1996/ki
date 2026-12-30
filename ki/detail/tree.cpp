@@ -6,7 +6,7 @@ module ki;
 
 import std;
 import :detail.tree;
-import :detail.strings;
+import ki.detail.strings;
 
 namespace ki::detail {
 namespace {

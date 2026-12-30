@@ -2,11 +2,10 @@ module;
 
 #include <llhttp.h>
 
-module ki;
+module ki.detail.http1_parser;
 
 import std;
-import :detail.http1_parser;
-import :detail.strings;
+import ki.detail.strings;
 
 namespace ki::detail {
 namespace {

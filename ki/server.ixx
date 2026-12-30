@@ -2,7 +2,7 @@ export module ki:server;
 
 import std;
 import ki.asio;
-import :error;
+import ki.http;
 import :handler;
 import :router;
 
