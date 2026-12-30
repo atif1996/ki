@@ -70,7 +70,8 @@ detail::Sent sent_by_server(const Recorded& out, bool is_head) {
     if (!failed || out.flushes > 0 || body > detail::whole_response) {
         return {.status = out.status, .body_bytes = body};
     }
-    return {.status = detail::error_status(out.exception ? Status::internal_server_error : out.result.error().status)};
+    const auto error = out.exception ? Error{} : out.result.error();
+    return {.status = detail::error_status(error.status), .body_bytes = is_head ? 0 : detail::error_body(error).size()};
 }
 
 }  // namespace

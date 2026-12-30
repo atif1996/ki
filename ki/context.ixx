@@ -7,6 +7,7 @@ export namespace ki {
 namespace detail {
 
 struct ContextLimits;
+struct RequestCause;
 
 // type_fingerprint identifies T by its compiler-generated function signature. Unlike typeid, it compares
 // equal across shared libraries built by the same compiler.
@@ -168,6 +169,7 @@ public:
 
 private:
     friend struct detail::ContextLimits;
+    friend struct detail::RequestCause;
 
     struct Limit {
         std::optional<std::chrono::steady_clock::time_point> deadline{};
@@ -189,6 +191,9 @@ private:
         return outer_.size();
     }
     void end_limit() {
+        if (!ended_cause_) {
+            ended_cause_ = current_.cause;
+        }
         current_ = std::move(outer_.back());
         outer_.pop_back();
     }
@@ -202,6 +207,18 @@ private:
     std::vector<Entry> entries_;
     mutable Limit current_{};  // the innermost
     std::vector<Limit> outer_{};
+    std::optional<CancelCause> ended_cause_{};  // of the first limit that ended cancelled
 };
+
+namespace detail {
+
+// RequestCause gives why a request, or a part of it under ki::timeout that has ended, was cancelled.
+struct RequestCause {
+    [[nodiscard]] static std::optional<CancelCause> of(const Context& context) noexcept {
+        return context.ended_cause_ ? context.ended_cause_ : context.cause();
+    }
+};
+
+}  // namespace detail
 
 }  // namespace ki

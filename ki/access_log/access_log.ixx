@@ -20,7 +20,8 @@ export namespace ki {
 //   - request_id, from Request::id.
 //   - client, the user's address, from Request::client, or empty.
 //   - peer, the address of Request::peer. Behind a proxy that is the proxy's.
-//   - cancelled, only if the request was: client_left, client_stalled, deadline_passed or server_stopping.
+//   - cancelled, only if the request, or a part of it under ki::timeout, was: client_left, client_stalled,
+//   deadline_passed or server_stopping.
 [[nodiscard]] Middleware access_log(log::Logger logger);
 
 }  // namespace ki

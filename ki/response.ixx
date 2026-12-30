@@ -37,6 +37,8 @@ struct ResponseEnd {
     const auto code = static_cast<unsigned>(status);
     return code >= 400 && code <= 599 ? status : Status::internal_server_error;
 }
+// error_body returns the body that answers error.
+[[nodiscard]] std::string error_body(const Error& error);
 
 }  // namespace detail
 

@@ -21,7 +21,7 @@ void write_record(const log::Logger& logger, const Request& req, const detail::S
     const auto peer = req.peer().address().to_string();
     const auto client = req.client() ? req.client()->to_string() : std::string{};
     const auto ms = std::chrono::duration<double, std::milli>{took}.count();
-    const auto cause = req.context().cause();
+    const auto cause = detail::RequestCause::of(req.context());
     const auto to = cause ? logger.with({{.key = "cancelled", .value = name_of(*cause)}}) : logger;
     to.info("request", {{.key = "method", .value = req.method()},
                         {.key = "path", .value = req.raw_path()},

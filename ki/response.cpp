@@ -5,6 +5,14 @@ import ki.detail.media_type;
 
 namespace ki {
 
+std::string detail::error_body(const Error& error) {
+    if (!error.message.empty()) {
+        return error.message + "\n";
+    }
+    const auto reason = reason_phrase(error_status(error.status));
+    return std::format("{}\n", reason.empty() ? "Unnamed" : reason);
+}
+
 void detail::ResponseEnd::add(Response& response, Callback callback) {
     response.at_end_.push_back(std::move(callback));
 }

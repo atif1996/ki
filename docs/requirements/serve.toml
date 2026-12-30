@@ -384,8 +384,8 @@ section = "Identifying and logging requests"
 requirement = '''
 When the application asks for an access log, ki shall write one record for each request that reaches it, also when the
 request fails, times out or is cancelled. The record shall hold the method, path, route pattern, status and body size
-sent, duration, request ID, the addresses of the user and the connected client and, if the request was cancelled, why. It shall not
-hold the query. Control characters that the client sent shall appear escaped.
+sent, duration, request ID, the addresses of the user and the connected client and, if the request was cancelled or ran
+out of time, why. It shall not hold the query. Control characters that the client sent shall appear escaped.
 '''
 verification = "test."
 notes = "Requests that ki refuses before any handler runs, such as malformed ones, have no record."

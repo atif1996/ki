@@ -83,9 +83,16 @@ TEST_CASE("the recorder logs what a server would have sent", "[REQ-KISERVE-041]"
     // Little enough that the server has not sent it, so the error replaces it.
     run([](ki::Request&, ki::Response& res) -> Task {
         (void)co_await res.text("not sent");
-        co_return std::unexpected(ki::Error{.status = ki::Status::conflict});
+        co_return std::unexpected(ki::Error{.status = ki::Status::conflict, .message = "taken"});
     });
-    REQUIRE(log.has("status=409"));
+    REQUIRE(log.has("status=409 bytes=6 "));
+    const auto fails = [](ki::Request&, ki::Response&) -> Task {
+        co_return std::unexpected(ki::Error{.status = ki::Status::conflict});
+    };
+    run(fails);
+    REQUIRE(log.has("status=409 bytes=9 "));  // "Conflict\n"
+    run(fails, "HEAD");
+    REQUIRE(log.has("status=409 bytes=0 "));
     run([](ki::Request&, ki::Response& res) -> Task {
         (void)co_await res.text(std::string(10000, 'x'));
         co_return std::unexpected(ki::Error{.status = ki::Status::conflict});

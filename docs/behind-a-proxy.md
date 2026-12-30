@@ -57,6 +57,7 @@ Some mistakes give no warning:
 | `client` is empty, and is `1.2.3.4` in the check below | `proxies` is too high. **Anyone can forge their address** | Lower it to what your own proxies add |
 | `client` is empty for every request, also in the check below | The proxy does not add `X-Forwarded-For`, or adds a port to it | Correct the proxy's settings |
 | `client` is whatever a client sends in the header | Clients can reach ki without the proxy, or the proxy does not append | Close the other way in, and set the proxy to append |
+| `require_https` lets a request without HTTPS through | The proxy passes on the client's `X-Forwarded-Proto` | Set the proxy to replace it |
 | `require_https` answers 403 to everyone | `client_address` is not set, or the proxy does not send `X-Forwarded-Proto` | Set them |
 
 To check, send a forged header through the proxy, and look at `client` in the access log. It must be your own address,
@@ -226,7 +227,8 @@ std::vector<std::string> ranges_from_env() {
 ```
 
 If the variable is missing or empty, or has something that is not a range, `listen` returns an error, so the application
-does not run with a wrong setting.
+does not run with a wrong setting. MSVC warns of `std::getenv` (C4996); if warnings are errors in your build, turn that
+one off for the file, with `/wd4996`.
 
 ## Other CDNs and clouds
 
@@ -294,6 +296,10 @@ not come through the CDN can forge those.
 ```nginx
 proxy_http_version 1.1;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
-Listen on `127.0.0.1` when the proxy is on the same machine.
+- **The proxy that ends TLS must replace the client's `X-Forwarded-Proto`.** nginx passes it on unless you set it, and
+  then anyone can get past `require_https` without HTTPS.
+- If a proxy in front of nginx ends TLS, `$scheme` is `http`. Leave that line out, and let only that proxy reach nginx.
+- Listen on `127.0.0.1` when the proxy is on the same machine.

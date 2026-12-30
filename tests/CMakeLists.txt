@@ -62,6 +62,10 @@ add_executable(ki_server_tests ${server_tests})
 ki_coroutine_sources(${server_tests})
 target_link_libraries(ki_server_tests PRIVATE
   ki::ki ki::access_log ki::test ki_testing_folder ki_testing_server Catch2::Catch2WithMain)
+if(MSVC)
+  # std::getenv, in the example from docs/behind-a-proxy.md.
+  set_source_files_properties(integration/server_client_address.test.cpp PROPERTIES COMPILE_OPTIONS /wd4996)
+endif()
 target_compile_definitions(ki_server_tests PRIVATE KI_SOURCE_DIR="${PROJECT_SOURCE_DIR}")  # to compare with docs
 ki_target_warnings(ki_server_tests)
 catch_discover_tests(ki_server_tests DISCOVERY_MODE PRE_TEST PROPERTIES

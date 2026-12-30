@@ -119,11 +119,21 @@ TEST_CASE("the access log covers requests that time out", "[REQ-KISERVE-041]") {
     Log log;
     TestServer server{ki::access_log(log.logger)(wait), {.request_timeout = 50ms}};
     REQUIRE(Client{server.endpoint}.request(get("/")).status == 503);
-    REQUIRE(log.next().contains("status=503 "));
+    const auto outside = log.next();
+    REQUIRE(outside.contains("status=503 "));
+    REQUIRE(outside.contains("cancelled=deadline_passed"));
 
     TestServer inner{ki::access_log(log.logger)(ki::timeout(50ms)(wait))};
     REQUIRE(Client{inner.endpoint}.request(get("/")).status == 503);
-    REQUIRE(log.next().contains("status=503 "));
+    const auto inside = log.next();
+    REQUIRE(inside.contains("status=503 "));
+    REQUIRE(inside.contains("cancelled=deadline_passed"));
+
+    TestServer in_time{ki::access_log(log.logger)(
+                           ki::timeout(1h)([](Request&, Response& res) -> Task { co_return co_await res.text("hi"); })),
+                       {.request_timeout = 1h}};
+    REQUIRE(Client{in_time.endpoint}.request(get("/")).status == 200);
+    REQUIRE_FALSE(log.next().contains("cancelled"));
 }
 
 TEST_CASE("the access log covers requests whose client leaves or stalls", "[REQ-KISERVE-041]") {

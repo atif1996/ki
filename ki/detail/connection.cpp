@@ -433,8 +433,7 @@ asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, co
     (void)headers.set("X-Content-Type-Options", "nosniff");
     (void)response.set_headers(std::move(headers));
     auto out = response.writer(error_status(error.status), mime::text);
-    const std::string body{error.message.empty() ? reason_or_unnamed(response.status()) : error.message};
-    if (!co_await out.write(body + "\n") || !co_await response.finish()) {
+    if (!co_await out.write(error_body(error)) || !co_await response.finish()) {
         co_return Next::close;
     }
     co_return keep_alive ? Next::request : Next::close;
