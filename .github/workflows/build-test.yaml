@@ -24,10 +24,12 @@ jobs:
           - { name: macos, os: macos-26, xcode: "26.6" }
           - { name: windows-msvc, os: windows-2025 }
         linkage: [static, shared]
-        # macOS is a developer platform: it builds after merging, not on every pull request commit.
+        # macOS and Windows are developer platforms: they build after merging, not on every pull request commit. To
+        # test a branch on them, run this workflow on it by hand.
         exclude: >-
           ${{ github.event_name == 'pull_request'
-          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "xcode": "26.6"} }]')
+          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "xcode": "26.6"} },
+          {"config": {"name": "windows-msvc", "os": "windows-2025"} }]')
           || fromJSON('[]') }}
     defaults:
       run:
