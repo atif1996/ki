@@ -48,7 +48,7 @@ public:
     [[nodiscard]] std::string_view authority() const noexcept { return authority_; }
 
     // peer returns the address and port of the connected client. Behind a proxy that is the proxy, not the user. An
-    // IPv4 client of an IPv6 listener has an IPv4-mapped address.
+    // IPv4 client of an IPv6 listener has an IPv4-mapped address. docs/behind-a-proxy.md shows how to find the user's.
     [[nodiscard]] const asio::ip::tcp::endpoint& peer() const noexcept { return peer_; }
 
     // id returns the request's ID, or an empty string if neither ki::request_id nor set_id gave it one.

@@ -1,4 +1,4 @@
-// The examples from README.md, compiled and run so the documentation stays accurate.
+// The examples from README.md and docs/behind-a-proxy.md, compiled and run so the documentation stays accurate.
 
 #include <catch2/catch_test_macros.hpp>
 #include <csignal>
@@ -273,7 +273,7 @@ ki::Router logged_router(const ki::log::Logger& logger) {
 }
 // --- README access log example ends ---
 
-// --- README forwarded address example begins ---
+// --- docs/behind-a-proxy.md example begins ---
 // caller returns the user's address when every request comes through this many proxies, each adding the address it saw.
 // Use it only if nothing can reach ki, or a proxy after the first, in another way.
 std::string caller(const ki::Request& req, std::size_t proxies) {
@@ -290,7 +290,7 @@ std::string caller(const ki::Request& req, std::size_t proxies) {
     }
     return addresses[addresses.size() - proxies];
 }
-// --- README forwarded address example ends ---
+// --- docs/behind-a-proxy.md example ends ---
 
 }  // namespace
 
@@ -307,7 +307,7 @@ TEST_CASE("the README access log example logs a request", "[REQ-KISERVE-041]") {
     REQUIRE(log.contains(R"("request_id":"abc","peer":"10.0.0.5"})"));
 }
 
-TEST_CASE("the README finds the user's address behind a load balancer", "[REQ-KISERVE-039]") {
+TEST_CASE("the proxy guide's example finds the user's address", "[REQ-KISERVE-039]") {
     const auto caller_of = [](ki::Headers headers, std::size_t proxies) {
         const auto request =
             ki::test::make_request("GET", "/", std::move(headers), {}, {asio::ip::make_address("10.0.0.5"), 4000});

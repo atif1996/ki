@@ -3,6 +3,7 @@
 ki is a chi-style router and Go `net/http`-style HTTP server for C++23 coroutines, built on standalone
 Asio and llhttp. Read [README.md](README.md) for use and building, and [docs/PLAN.md](docs/PLAN.md) for the
 design, the phases and the decisions; ADRs are in [docs/adr/](docs/adr/).
+For client addresses, `X-Forwarded-For` and load balancers, read [docs/behind-a-proxy.md](docs/behind-a-proxy.md).
 
 ## Layout
 
