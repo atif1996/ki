@@ -23,13 +23,13 @@ jobs:
         config:
           - { name: linux-gcc-15, os: ubuntu-26.04, cc: gcc-15, cxx: g++-15, apt: g++-15 }
           - { name: linux-clang-21, os: ubuntu-26.04, cc: clang-21, cxx: clang++-21, apt: "clang-21 clang-tools-21" }
-          - { name: macos, os: macos-26, xcode: "26.6" }
+          - { name: macos, os: macos-26, brew: llvm }
           - { name: windows-msvc, os: windows-2025 }
         linkage: [static, shared]
         # macOS is a developer platform: it builds after merging, not on every pull request commit.
         exclude: >-
           ${{ github.event_name == 'pull_request'
-          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "xcode": "26.6"} }]')
+          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "brew": "llvm"} }]')
           || fromJSON('[]') }}
     defaults:
       run:
@@ -46,18 +46,26 @@ jobs:
       - name: Install compiler
         if: matrix.config.apt
         run: sudo apt-get update && sudo apt-get install -y ${{ matrix.config.apt }}
-      - name: Select Xcode
-        if: matrix.config.xcode
-        run: echo "DEVELOPER_DIR=/Applications/Xcode_${{ matrix.config.xcode }}.app/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Install Homebrew's LLVM
+        if: matrix.config.brew
+        # Apple Clang cannot build modules with CMake.
+        run: |
+          brew install ${{ matrix.config.brew }}
+          llvm="$(brew --prefix ${{ matrix.config.brew }})"
+          echo "KI_CC=$llvm/bin/clang" >> "$GITHUB_ENV"
+          echo "KI_CXX=$llvm/bin/clang++" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$llvm/lib/c++ -Wl,-rpath,$llvm/lib/c++" >> "$GITHUB_ENV"
       - name: Conan profile
         run: |
-          if [ -n "${{ matrix.config.cc }}" ]; then
-            export CC=${{ matrix.config.cc }} CXX=${{ matrix.config.cxx }}
+          cc="${{ matrix.config.cc }}" cxx="${{ matrix.config.cxx }}"
+          cc="${cc:-${KI_CC:-}}" cxx="${cxx:-${KI_CXX:-}}"
+          if [ -n "$cc" ]; then
+            export CC="$cc" CXX="$cxx"
           fi
           conan profile detect --force
-          if [ -n "${{ matrix.config.cc }}" ]; then
-            printf '[conf]\ntools.build:compiler_executables={"c": "%s", "cpp": "%s"}\n' \
-              "${{ matrix.config.cc }}" "${{ matrix.config.cxx }}" >> "$(conan profile path default)"
+          if [ -n "$cc" ]; then
+            printf '[conf]\ntools.build:compiler_executables={"c": "%s", "cpp": "%s"}\n' "$cc" "$cxx" \
+              >> "$(conan profile path default)"
           fi
           cat "$(conan profile path default)"
       - name: Build and test

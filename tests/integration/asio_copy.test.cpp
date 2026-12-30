@@ -12,7 +12,7 @@ using namespace ki::testing;
 // Clang 21 rejects std::future, seen through both std and ki.asio, unless another was used first.
 static_assert(sizeof(std::future<int>) > 0);
 
-TEST_CASE("an Asio error from ki equals the application's, with the same category") {
+TEST_CASE("an Asio error from ki equals the application's, with the same category", "[REQ-KIBLD-021]") {
     std::promise<std::error_code> seen;
     TestServer server{[&](ki::Request& req, ki::Response&) -> asio::awaitable<ki::Result> {
         const auto body = co_await req.read_all(100);

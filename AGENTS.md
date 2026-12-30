@@ -6,8 +6,9 @@ design, the phases and the decisions; ADRs are in [docs/adr/](docs/adr/).
 
 ## Layout
 
-- `ki/` is `ki::ki` (HTTP types and the router), `ki/log/` is `ki::log`, `ki/test/` is `ki::test`. Headers
-  and sources sit side by side; `ki/detail/` is private and never installed.
+- `ki/` is `ki::ki` (HTTP types and the router), `ki/log/` is `ki::log`, `ki/test/` is `ki::test`, `ki/http/` is
+  `ki::http` and `ki/asio/` is `ki::asio`. ki is C++ modules, without headers: interfaces (`.ixx`) and sources sit side
+  by side. `ki/detail/` is private and never installed.
 - Unit tests sit next to the code as `*.test.cpp`; `tests/conformance` holds the ported chi and Go router
   suites, `tests/integration` cross-library tests, `tests/consumer` a project built against the installed
   package.
@@ -32,9 +33,11 @@ python tools/pr_check.py --base origin/main                             # before
   library code under `ki/`. ki is exception-neutral toward user code.
 - **No bare owning pointers:** `std::unique_ptr` or `std::shared_ptr` own; references, `std::span` and
   `std::string_view` borrow. C APIs needing `void*` are wrapped under `ki/detail/` only.
+- **Modules only:** add no headers, and include Asio nowhere but `ki/asio/`. Keep the constructor and destructor of a
+  class with Asio members in the class body, because GCC 15 miscompiles them elsewhere ([ADR 0005](docs/adr/0005-modules-only.md)).
 - **C++23 only,** no fallbacks. Warnings are errors in CI.
 - **Tests** carry the requirement IDs they verify as Catch2 tags, for example `[REQ-KIHTTP-003]`.
-- **Header comments follow [Go's doc comment style](https://go.dev/doc/comment).** Start with the name and say in
+- **Comments in module interfaces follow [Go's doc comment style](https://go.dev/doc/comment).** Start with the name and say in
   one full sentence what it does. Add only what a caller must know: errors, defaults, ownership, thread safety,
   security. Leave out how it works and why; that goes in the `.cpp`, the ADR or the PR. If the declaration says it
   all, write no comment.
