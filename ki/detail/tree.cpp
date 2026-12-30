@@ -1,11 +1,12 @@
-#include <ki/detail/tree.hpp>
-
-#include <ki/detail/strings.hpp>
+module;
 
 #include <re2/re2.h>
 
-#include <algorithm>
-#include <utility>
+module ki;
+
+import std;
+import :detail.tree;
+import :detail.strings;
 
 namespace ki::detail {
 namespace {

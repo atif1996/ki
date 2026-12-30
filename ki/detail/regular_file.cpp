@@ -1,10 +1,4 @@
-#include <ki/detail/regular_file.hpp>
-
-#include <algorithm>
-#include <cstddef>
-#include <iterator>
-#include <string>
-#include <utility>
+module;
 
 #if defined(_WIN32)
 #if !defined(NOMINMAX)
@@ -15,9 +9,13 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
 #include <cerrno>
 #endif
+
+module ki;
+
+import std;
+import :detail.regular_file;
 
 namespace ki::detail {
 

@@ -1,11 +1,7 @@
-#include <ki/url.hpp>
+module ki;
 
-#include <ki/detail/strings.hpp>
-
-#include <asio/ip/address_v6.hpp>
-
-#include <algorithm>
-#include <system_error>
+import std;
+import :detail.strings;
 
 namespace ki::url {
 namespace {

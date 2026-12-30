@@ -1,12 +1,8 @@
-#include <ki/detail/byte_range.hpp>
+module ki;
 
-#include <ki/detail/strings.hpp>
-
-#include <algorithm>
-#include <charconv>
-#include <limits>
-#include <memory>
-#include <optional>
+import std;
+import :detail.byte_range;
+import :detail.strings;
 
 namespace ki::detail {
 namespace {

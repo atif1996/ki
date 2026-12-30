@@ -1,4 +1,6 @@
-#include <ki/status.hpp>
+module ki;
+
+import std;
 
 namespace ki {
 

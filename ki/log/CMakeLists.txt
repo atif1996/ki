@@ -1,5 +1,4 @@
 ki_add_library(log
+  MODULES log.ixx
   SOURCES log.cpp
-  HEADERS log.hpp
-  MODULE log.cppm
   TESTS log.test.cpp)

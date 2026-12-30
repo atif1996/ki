@@ -1,12 +1,8 @@
-#include <ki/request.hpp>
+module ki;
 
-#include <ki/detail/media_type.hpp>
-#include <ki/detail/strings.hpp>
-
-#include <algorithm>
-#include <array>
-#include <charconv>
-#include <memory>
+import std;
+import :detail.media_type;
+import :detail.strings;
 
 namespace ki {
 namespace {

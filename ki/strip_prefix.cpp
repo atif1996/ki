@@ -1,12 +1,8 @@
-#include <ki/strip_prefix.hpp>
+module ki;
 
-#include <ki/detail/strings.hpp>
-#include <ki/detail/tree.hpp>
-#include <ki/request.hpp>
-#include <ki/response.hpp>
-
-#include <string>
-#include <utility>
+import std;
+import :detail.strings;
+import :detail.tree;
 
 namespace ki {
 

@@ -1,12 +1,8 @@
-#include <ki/detail/http_date.hpp>
+module ki;
 
-#include <ki/detail/strings.hpp>
-
-#include <algorithm>
-#include <array>
-#include <charconv>
-#include <format>
-#include <memory>
+import std;
+import :detail.http_date;
+import :detail.strings;
 
 namespace ki::detail {
 namespace {

@@ -1,10 +1,7 @@
-#include <ki/redirect.hpp>
+module ki;
 
-#include <ki/detail/strings.hpp>
-
-#include <algorithm>
-#include <string>
-#include <vector>
+import std;
+import :detail.strings;
 
 namespace ki {
 namespace {

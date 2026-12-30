@@ -1,10 +1,7 @@
-#include <ki/query.hpp>
-#include <ki/url.hpp>
+module ki;
 
-#include <ki/detail/strings.hpp>
-
-#include <algorithm>
-#include <numeric>
+import std;
+import :detail.strings;
 
 namespace ki {
 

@@ -1,16 +1,9 @@
-#include <ki/timeout.hpp>
+module ki;
 
-#include <ki/detail/cancellable.hpp>
-#include <ki/detail/context_limits.hpp>
-#include <ki/detail/deadline.hpp>
-
-#include <asio/post.hpp>
-#include <asio/steady_timer.hpp>
-
-#include <algorithm>
-#include <memory>
-#include <system_error>
-#include <utility>
+import std;
+import :detail.cancellable;
+import :detail.context_limits;
+import :detail.deadline;
 
 namespace ki {
 namespace {

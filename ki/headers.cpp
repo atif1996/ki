@@ -1,8 +1,7 @@
-#include <ki/headers.hpp>
+module ki;
 
-#include <ki/detail/strings.hpp>
-
-#include <algorithm>
+import std;
+import :detail.strings;
 
 namespace ki {
 namespace {

@@ -1,9 +1,7 @@
-#include <ki/response.hpp>
+module ki;
 
-#include <ki/detail/media_type.hpp>
-
-#include <string>
-#include <utility>
+import std;
+import :detail.media_type;
 
 namespace ki {
 
