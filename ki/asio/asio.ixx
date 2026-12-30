@@ -2,11 +2,8 @@
 // GCC, a file cannot both include Asio and import a module that does.
 module;
 
-#if defined(__GNUC__) && !defined(__clang__)
-// GCC 15 crashes when a module exports code that uses glibc's overflow-checked functions, such as memcpy and snprintf.
-// Ubuntu's GCC uses them by default.
-#undef _FORTIFY_SOURCE
-// It also refuses exported code that uses glibc's macros for these, so Asio gets the functions.
+#if defined(__GNUC__) && !defined(__clang__) && !defined(ASIO_SEPARATE_COMPILATION)
+// GCC refuses exported code that uses glibc's macros for these, so Asio gets the functions.
 #include <netinet/in.h>
 #undef htonl
 #undef htons

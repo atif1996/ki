@@ -17,7 +17,7 @@ re-exports headers cannot be used beside them. Supporting both ways would double
 - **ki's libraries are all static or all shared,** so a program holds one copy of Asio. Windows, a
   development platform, supports only static.
 - **Clang 21 is the supported compiler on Linux. GCC 15 is built and tested, but experimental.**
-- **Asio's functions are part of the module, so that they are inlined.**
+- **Asio's functions are part of the module, so that they are inlined.** With GCC this is an option, off by default.
 
 ## Alternatives considered
 
@@ -34,7 +34,8 @@ re-exports headers cannot be used beside them. Supporting both ways would double
 - ki and its users need CMake 4.4, Ninja and CMake's experimental support for `import std;`.
 - The Conan package installs ki's own CMake configuration, since the files Conan generates do not describe modules.
 - An application that needs a part of Asio that `ki.asio` does not export must ask for it.
-- With GCC, Asio's own calls to C functions such as `memcpy`, `snprintf` and `recv` go without glibc's overflow checks
-  (`_FORTIFY_SOURCE`), which Ubuntu turns on by default, because GCC crashes when a module exports code that uses them.
-  ki's other code keeps the checks. Clang does not turn them on by default, for Asio or for ki.
+- With GCC, Asio is compiled apart from the module, because GCC crashes when a module exports code that uses glibc's
+  overflow checks (`_FORTIFY_SOURCE`), which Ubuntu turns on by default. `-DKI_GCC_INLINE_ASIO=ON` inlines it: a small
+  request takes about 3% fewer instructions, but Asio's own calls to C functions such as `memcpy`, `snprintf` and `recv`
+  go without the checks. ki's other code keeps them. Clang does not turn them on by default, for Asio or for ki.
 - GCC 15.2 does not destroy the Asio members of a class whose destructor is in another file, and gives no warning.
