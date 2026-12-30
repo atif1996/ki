@@ -20,4 +20,4 @@ if(TARGET ki_tests OR TARGET ki_integration_tests)
 endif()
 
 add_executable(subproject_check "${KI_SOURCE_DIR}/tests/consumer/main.cpp")
-target_link_libraries(subproject_check PRIVATE ki::ki)
+target_link_libraries(subproject_check PRIVATE ki::ki ki::log ki::test)

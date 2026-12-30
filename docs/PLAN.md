@@ -115,7 +115,7 @@ the main library; `ki/auth/`, `ki/jwt/`, `ki/json/` and `ki/metrics/` are opt-in
 
 ## Phases
 
-Platform key: **L** Linux (GCC 15, Clang 21), **M** macOS (Apple Clang), **W** Windows (MSVC 19.52).
+Platform key: **L** Linux (GCC 15, Clang 21), **M** macOS (Homebrew's LLVM), **W** Windows (MSVC 19.52).
 "Local" means verified on the development Mac before the phase is reported done; everything else is
 verified by CI once a remote exists.
 
@@ -133,7 +133,7 @@ Deliverables: CMake target and install/export, presets, Conan recipe and its pac
 | T0.5 | `cmake --install` to a temporary prefix, then build `tests/consumer` with only `CMAKE_PREFIX_PATH` | `find_package(ki)` resolves asio and RE2 transitively; consumer builds and runs | Local, L |
 | T0.6 | vcpkg: `cmake --preset vcpkg-release`, build, `ctest` | Dependencies resolve from the pinned baseline; tests pass | L |
 | T0.7 | Subproject: a consumer uses `add_subdirectory(ki)` | `ki::ki` works; ki's tests are not built | Local |
-| T0.8 | C++ standard enforcement | (a) A consumer with no `CMAKE_CXX_STANDARD` compiles as C++23; (b) `conan create` with `cppstd=20` stops in `validate()` with a "requires C++23" message | Local |
+| T0.8 | C++ standard enforcement | `conan create` with `cppstd=20` stops in `validate()` with a "requires C++23" message | Local |
 | T0.9 | Version consistency | `CMakeLists.txt`, `conan inspect .`, `vcpkg.json` and runtime `ki::version()` agree; any mismatch fails CI | Local, L |
 | T0.10 | Warnings | Zero warnings with `-Wall -Wextra -Wpedantic -Werror` / `/W4 /WX /permissive-`; flags apply to ki's own CI only, never to consumers | Local, L M W |
 | T0.12 | No private dependencies leak | Installed `ki-config.cmake`, the Conan package and `vcpkg.json` reference no libpq/SQL dependency; Glaze and prometheus-cpp appear only when their options are on; civetweb and `prometheus-cpp::pull` never appear | Local, L |

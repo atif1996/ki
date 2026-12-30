@@ -1,5 +1,7 @@
 import std;
 import ki;
+import ki.log;
+import ki.test;
 
 int main() {
     if (ki::version() != ki::version_string) {
@@ -20,6 +22,22 @@ int main() {
     ki::Server server{router};
     if (!server.listen(io.get_executor(), {asio::ip::address_v4::loopback(), 0})) {
         std::println(std::cerr, "the server could not listen");
+        return 1;
+    }
+    // The log and test libraries are separate, so each needs a call of its own.
+    std::string line;
+    const ki::log::Logger logger{std::make_shared<ki::log::TextSink>([&line](std::string_view text) {
+        line = text;
+        return std::error_code{};
+    })};
+    logger.info("hello");
+    if (!line.contains("msg=hello")) {
+        std::println(std::cerr, "the logger did not write the record");
+        return 1;
+    }
+    ki::Request request = ki::test::make_request("GET", "/none");
+    if (ki::test::Recorder::run(router, request).status != ki::Status::not_found) {
+        std::println(std::cerr, "the recorder did not record the response");
         return 1;
     }
     std::println("ki {}", ki::version());

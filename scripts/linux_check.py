@@ -107,6 +107,8 @@ def main():
     parser.add_argument("--sanitizers", action="store_true",
                         help="run the sanitizers and the fuzzer, each with its CI compiler, instead of the builds")
     args = parser.parse_args()
+    if args.sanitizers and args.compiler != "all" and all(args.compiler != name for name, _, _ in SANITIZERS.values()):
+        parser.error(f"no sanitizer runs with {args.compiler}")
 
     engine = args.engine
     if engine == "auto":

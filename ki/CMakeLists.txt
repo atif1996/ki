@@ -12,6 +12,9 @@ function(ki_add_private_modules target)
   target_link_libraries(${target} PUBLIC ${arg_DEPS})
   set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
   ki_target_warnings(${target})
+  if(KI_CLANG_TIDY)
+    set_target_properties(${target} PROPERTIES CXX_CLANG_TIDY "${KI_CLANG_TIDY_EXE}")
+  endif()
 endfunction()
 
 # Apart from the other private modules because ki.http uses it, and they use ki.http.
