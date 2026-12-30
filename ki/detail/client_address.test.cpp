@@ -69,6 +69,14 @@ TEST_CASE("a list of proxies fits requests that come by different routes", "[REQ
     REQUIRE(by_count(2, {"1.2.3.4, 203.0.113.7"}) == "1.2.3.4");
 }
 
+TEST_CASE("a load balancer that adds its own address counts twice", "[REQ-KISERVE-042]") {
+    // Google Cloud: the user's address, then the load balancer's public one.
+    REQUIRE(by_count(2, {"1.2.3.4, 203.0.113.7, 192.0.2.80"}) == "203.0.113.7");
+    REQUIRE(by_count(1, {"203.0.113.7, 192.0.2.80"}) == "192.0.2.80");
+    REQUIRE(by_ranges({"35.191.0.0/16", "192.0.2.80"}, "35.191.0.20", {"1.2.3.4, 203.0.113.7, 192.0.2.80"}) ==
+            "203.0.113.7");
+}
+
 // TestClientIPFromXFF_PanicsOnBadPrefix, _PanicsOnNoPrefixes, TestClientIPFromXFFTrustedProxies_PanicsOnZero
 TEST_CASE("a setting that cannot work is an error", "[REQ-KISERVE-042]") {
     for (const std::string text :

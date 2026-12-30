@@ -12,6 +12,7 @@ are the user's address, and `ki::require_https` works.
 | AWS Application Load Balancer, nginx or Caddy | `ki::TrustSender{}` | Only the proxy can reach ki |
 | CloudFront, then an Application Load Balancer | `ki::TrustSender{.proxies = 2}` | Also, only your distribution can reach the load balancer |
 | Some requests through CloudFront, others straight to the load balancer | `ki::TrustedProxies{ranges}`, with the load balancer's subnets and CloudFront's ranges; see [below](#when-requests-come-by-different-routes) | Only the load balancer can reach ki |
+| Another CDN, or the load balancer of Google Cloud or Azure | See [other CDNs and clouds](#other-cdns-and-clouds): some do not add exactly one address | |
 | Others can reach ki too | `ki::TrustedProxies{{"10.0.1.0/24", "10.0.2.0/24"}}` | The ranges hold every proxy, and nobody else |
 | AWS Network Load Balancer | `ki::DirectClients{}` | `preserve_client_ip.enabled` is on for the target group. For TCP, it is on by default for instance targets and off for IP targets |
 
@@ -52,6 +53,7 @@ Some mistakes give no warning:
 | What you see | Cause | Fix |
 |---|---|---|
 | `client` is an address of CloudFront | `proxies` is lower than the number of your own proxies | Count CloudFront too |
+| `client` is the public address of a Google Cloud load balancer | It adds two addresses | Set `.proxies = 2` |
 | `client` is empty for every request | `proxies` is higher than the number of your own proxies, or the proxy does not add `X-Forwarded-For` or adds a port to it | Correct the number, or the proxy's settings |
 | `client` is whatever a client sends in the header | Clients can reach ki without the proxy, or the proxy does not append | Close the other way in, and set the proxy to append |
 | `require_https` answers 403 to everyone | `client_address` is not set, or the proxy does not send `X-Forwarded-Proto` | Set them |
@@ -132,9 +134,19 @@ ranges.insert(ranges.end(), {"10.0.1.0/24", "10.0.2.0/24"});  // the load balanc
 ki::Server server{router, {.client_address = ki::TrustedProxies{std::move(ranges)}}};
 ```
 
-AWS publishes CloudFront's ranges in [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json), as the service
-`CLOUDFRONT_ORIGIN_FACING`. They change, so fetch them when you deploy. If one is missing, its users have an address of
-CloudFront as `client`, and ki does not warn.
+The AWS CLI, any AWS SDK and Terraform can get both lists:
+
+| Ranges | AWS CLI | SDK calls |
+|---|---|---|
+| CloudFront's | `aws ec2 get-managed-prefix-list-entries --prefix-list-id pl-...` | `DescribeManagedPrefixLists` finds the ID of `com.amazonaws.global.cloudfront.origin-facing`, and of `com.amazonaws.global.ipv6.cloudfront.origin-facing` if you use IPv6. `GetManagedPrefixListEntries` returns the ranges, at most 100 a page |
+| The load balancer's subnets | `aws ec2 describe-subnets --subnet-ids subnet-...` | `DescribeLoadBalancers` lists the subnets. `DescribeSubnets` returns their ranges |
+
+- Get them when you deploy, and pass them to the application as configuration. Then it needs no AWS permissions, and
+  starts even if AWS's API does not answer.
+- ki reads the list when the server is made. CloudFront's ranges change, so deploy or restart from time to time. If one
+  is missing, its users have an address of CloudFront as `client`, and ki does not warn.
+- Without AWS credentials, use [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json), service
+  `CLOUDFRONT_ORIGIN_FACING`.
 
 To see which route a request took, for example to find out whether CloudFront causes a problem, look for `X-Amz-Cf-Id`
 in `req.headers()`: CloudFront adds it. A client can send it too, so use it to investigate, not to decide what to allow.
@@ -169,6 +181,40 @@ X-Forwarded-For: 10.20.30.40, 203.0.113.7
   the internal one never reaches ki.
 - Everyone behind the same NAT or company proxy has the same `req.client()`. Allow for that in limits by address, or
   limit by account.
+
+## Other CDNs and clouds
+
+The choice is the same as for CloudFront: a number if there is one route, and a list if there are several. What differs
+is what each provider adds to `X-Forwarded-For`:
+
+| Provider | Addresses it adds | Its own addresses, for `TrustedProxies` | Header that shows the route |
+|---|---|---|---|
+| CloudFront | 1 | `CLOUDFRONT_ORIGIN_FACING` in [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json) | `X-Amz-Cf-Id` |
+| Cloudflare | 1 | [cloudflare.com/ips](https://www.cloudflare.com/ips/) | [`CF-Ray`](https://developers.cloudflare.com/fundamentals/reference/http-headers/) |
+| Fastly | [1, or 2 with shielding](https://www.fastly.com/documentation/reference/http/http-headers/X-Forwarded-For/), and none for a connection without TLS | [public-ip-list](https://api.fastly.com/public-ip-list) | |
+| Azure Front Door | [1](https://learn.microsoft.com/en-us/azure/frontdoor/front-door-http-headers-protocol) | The service tag `AzureFrontDoor.Backend` | `X-Azure-Ref` |
+| Azure Application Gateway | [1, with a port](https://learn.microsoft.com/en-us/azure/application-gateway/how-application-gateway-works) | Its subnet | |
+| Google Cloud external Application Load Balancer, with or without Cloud CDN | [**2**: the user's, then its own](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header) | Its public address, and [the ranges it connects from](https://docs.cloud.google.com/load-balancing/docs/firewall-rules) | |
+| Akamai | Check yours: its documentation does not say exactly | The list from Site Shield | |
+
+`.proxies` is the sum of what your proxies add, which is usually their number. For Cloudflare and an AWS load balancer
+it is 2.
+
+- **Google Cloud:** one load balancer needs `.proxies = 2`. With 1, every user has the load balancer's own address.
+- **Azure Application Gateway:** ki does not read an address with a port, so `req.client()` is empty. Add a
+  [rewrite rule](https://learn.microsoft.com/en-us/azure/application-gateway/rewrite-http-headers-url) that sets
+  `X-Forwarded-For` to `{var_add_x_forwarded_for_proxy}`.
+- **Fastly:** accept only TLS from users, and use TLS to your origin. Without it, Fastly leaves its address out, and the
+  user can forge theirs. With shielding, use a list, because the number depends on the route.
+- **A CDN's addresses are shared by all its customers.** Someone else's account can reach your load balancer from them,
+  and may send any header. If the address decides what a user may do, also check that requests come from your own
+  account: with
+  [Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/) for
+  Cloudflare, [`X-Azure-FDID`](https://learn.microsoft.com/en-us/azure/frontdoor/origin-security) for Azure Front Door,
+  or a secret header that the CDN adds.
+
+ki reads only `X-Forwarded-For`, not a CDN's own header such as `CF-Connecting-IP` or `True-Client-IP`. Requests that do
+not come through the CDN can forge those.
 
 ## Setting up the proxy
 
