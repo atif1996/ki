@@ -2,7 +2,8 @@
 # tests/consumer is a separate project, built against an installed package.
 
 # support: modules the tests share.
-foreach(support IN ITEMS folder:temporary_folder router:router_support server:server_support)
+foreach(support IN ITEMS folder:temporary_folder router:router_support server:server_support
+        timer_owner:timer_owner)
   string(REPLACE ":" ";" support "${support}")
   list(GET support 0 name)
   list(GET support 1 file)
@@ -12,8 +13,10 @@ foreach(support IN ITEMS folder:temporary_folder router:router_support server:se
 endforeach()
 target_sources(ki_testing_router PRIVATE support/router_support.cpp)
 target_sources(ki_testing_server PRIVATE support/server_support.cpp)
+target_sources(ki_testing_timer_owner PRIVATE support/timer_owner.cpp)
 target_link_libraries(ki_testing_router PUBLIC ki::ki ki::test)
 target_link_libraries(ki_testing_server PUBLIC ki::ki)
+target_link_libraries(ki_testing_timer_owner PUBLIC ki::ki)
 
 # conformance: chi's and Go's router test suites, ported.
 add_executable(ki_conformance_tests
@@ -40,7 +43,8 @@ add_executable(ki_integration_tests
   integration/shared_library_context/context.test.cpp
   integration/toolchain.test.cpp)
 target_link_libraries(ki_integration_tests PRIVATE
-  ki::ki ki::test ki_context_probe ki_testing_router ki_testing_server llhttp::llhttp Catch2::Catch2WithMain)
+  ki::ki ki::test ki_context_probe ki_testing_router ki_testing_server ki_testing_timer_owner
+  llhttp::llhttp Catch2::Catch2WithMain)
 ki_target_warnings(ki_integration_tests)
 catch_discover_tests(ki_integration_tests DISCOVERY_MODE PRE_TEST)
 

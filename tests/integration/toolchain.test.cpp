@@ -5,6 +5,14 @@
 
 import std;
 import ki;
+import ki.testing.timer_owner;
+
+// GCC 15 fails this test, which GCC 16.2 passes. If a GCC 15 passes it, the test fails: then update the README.
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 16
+#define KI_GCC_15_FAILS "[!shouldfail]"
+#else
+#define KI_GCC_15_FAILS ""
+#endif
 
 namespace {
 
@@ -56,4 +64,18 @@ TEST_CASE("llhttp parses pipelined requests from one buffer") {
         "GET /b HTTP/1.1\r\nHost: x\r\n\r\n";
     REQUIRE(llhttp_execute(&parser, input.data(), input.size()) == HPE_OK);
     REQUIRE(messages == 2);
+}
+
+TEST_CASE("an Asio member is destroyed when the destructor is in another file", KI_GCC_15_FAILS) {
+    std::optional<TimerOwner> owner;  // before io, which uses the timer's memory if the timer is not destroyed
+    asio::io_context io;
+    owner.emplace(io);
+    owner->timer.expires_after(std::chrono::hours{1});
+    std::optional<std::error_code> result;
+    owner->timer.async_wait([&result](std::error_code ec) { result = ec; });
+
+    owner.reset();
+    io.poll();
+
+    REQUIRE(result == asio::error::operation_aborted);
 }
