@@ -1,12 +1,13 @@
 // Serving over loopback: connections, framing and handler failures (plan T5.1 to T5.5 and T5.13).
 
-#include "server_support.hpp"
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <atomic>
+import std;
+import ki;
+import ki.testing.server;
 
 using namespace ki::testing;
+using namespace std::chrono_literals;
 using ki::Request;
 using ki::Response;
 using ki::Result;

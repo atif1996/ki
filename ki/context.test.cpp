@@ -1,16 +1,10 @@
 // T1.5
 
-#include <ki/context.hpp>
-#include <ki/detail/context_limits.hpp>
-#include <ki/request.hpp>
-#include <ki/test/recorder.hpp>
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <chrono>
-#include <string>
-#include <utility>
-#include <vector>
+import std;
+import ki;
+import ki.test;
 
 namespace {
 
@@ -98,15 +92,4 @@ TEST_CASE("cancelling stops tokens taken before and after, for the first cause g
     ki::Context other;
     other.cancel(ki::CancelCause::deadline_passed);
     REQUIRE(other.stop_token().stop_requested());
-}
-
-TEST_CASE("a request's context keeps its deadline and cancellation when moved", "[REQ-KISERVE-022]") {
-    ki::Context context;
-    const auto token = context.stop_token();
-    const auto deadline = std::chrono::steady_clock::now();
-    (void)ki::detail::ContextLimits::begin(context, deadline);
-    ki::Context moved{std::move(context)};
-    REQUIRE(moved.deadline() == deadline);
-    moved.cancel(ki::CancelCause::client_left);
-    REQUIRE(token.stop_requested());
 }

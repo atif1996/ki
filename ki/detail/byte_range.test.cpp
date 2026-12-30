@@ -1,6 +1,11 @@
-#include <ki/detail/byte_range.hpp>
+module;
 
 #include <catch2/catch_test_macros.hpp>
+
+module ki;
+
+import std;
+import :detail.byte_range;
 
 using ki::detail::ByteRange;
 using ki::detail::parse_range;

@@ -1,13 +1,9 @@
 // T1.21, T1.26
 
-#include <ki/request.hpp>
-#include <ki/url.hpp>
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <string>
-#include <string_view>
-#include <vector>
+import std;
+import ki;
 
 using ki::url::Component;
 using ki::url::TargetForm;

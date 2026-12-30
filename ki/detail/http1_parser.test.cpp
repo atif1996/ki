@@ -1,11 +1,12 @@
-#include "../../tests/support/parser_support.hpp"
+module;
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include <string>
-#include <string_view>
-#include <vector>
+module ki;
+
+import std;
+import :testing.parser;
 
 namespace {
 

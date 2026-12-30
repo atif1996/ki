@@ -1,20 +1,10 @@
 // Plan T3.5.
 
-#include <ki/router.hpp>
-#include <ki/test/recorder.hpp>
-#include <ki/timeout.hpp>
-
-#include <asio/as_tuple.hpp>
-#include <asio/error.hpp>
-#include <asio/steady_timer.hpp>
-#include <asio/this_coro.hpp>
-#include <asio/use_awaitable.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <chrono>
-#include <optional>
-#include <stdexcept>
-#include <system_error>
+import std;
+import ki;
+import ki.test;
 
 namespace {
 

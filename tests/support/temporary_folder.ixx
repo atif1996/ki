@@ -1,12 +1,8 @@
-#pragma once
+export module ki.testing.folder;
 
-#include <filesystem>
-#include <format>
-#include <fstream>
-#include <random>
-#include <string_view>
+import std;
 
-namespace ki::testing {
+export namespace ki::testing {
 
 // TemporaryFolder is an empty folder, removed at the end.
 class TemporaryFolder {

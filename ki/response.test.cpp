@@ -1,21 +1,9 @@
-#include <ki/handler.hpp>
-#include <ki/test/recorder.hpp>
-
-#include <asio/as_tuple.hpp>
-#include <asio/error.hpp>
-#include <asio/steady_timer.hpp>
-#include <asio/this_coro.hpp>
-#include <asio/use_awaitable.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include <chrono>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <type_traits>
-#include <utility>
-#include <vector>
+import std;
+import ki;
+import ki.test;
 
 using ki::Request;
 using ki::Response;

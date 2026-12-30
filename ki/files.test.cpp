@@ -1,18 +1,9 @@
-#include <ki/files.hpp>
-#include <ki/router.hpp>
-#include <ki/strip_prefix.hpp>
-#include <ki/test/recorder.hpp>
-
-#include "../tests/support/temporary_folder.hpp"
-
-#include <asio/system_executor.hpp>
-#include <asio/thread_pool.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <chrono>
-#include <stop_token>
-#include <string>
-#include <thread>
+import std;
+import ki;
+import ki.test;
+import ki.testing.folder;
 
 namespace {
 

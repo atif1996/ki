@@ -1,13 +1,11 @@
 // T2.16, T2.17, T2.19: Go ServeMux behaviour that ki adopts on top of chi's router.
 
-#include "router_support.hpp"
-
-#include <ki/router.hpp>
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <string>
-#include <vector>
+import std;
+import ki;
+import ki.test;
+import ki.testing.router;
 
 using ki::Router;
 using ki::Status;
@@ -177,10 +175,6 @@ TEST_CASE("truncated escapes at the end of a path are routed safely") {
     }
     REQUIRE(r.find("GET", "/%4") == "/{x}");
 }
-
-#include <ki/redirect.hpp>
-#include <ki/strip_prefix.hpp>
-#include <ki/test/recorder.hpp>
 
 namespace {
 

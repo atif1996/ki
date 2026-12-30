@@ -1,32 +1,9 @@
-#pragma once
+export module ki.testing.server;
 
-#include <ki/ki.hpp>
+import std;
+import ki;
 
-#include <asio/as_tuple.hpp>
-#include <asio/buffer.hpp>
-#include <asio/co_spawn.hpp>
-#include <asio/connect.hpp>
-#include <asio/detached.hpp>
-#include <asio/io_context.hpp>
-#include <asio/ip/tcp.hpp>
-#include <asio/steady_timer.hpp>
-#include <asio/this_coro.hpp>
-#include <asio/use_awaitable.hpp>
-#include <asio/use_future.hpp>
-#include <asio/write.hpp>
-
-#include <atomic>
-#include <chrono>
-#include <future>
-#include <mutex>
-#include <optional>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <thread>
-#include <vector>
-
-namespace ki::testing {
+export namespace ki::testing {
 
 using namespace std::chrono_literals;
 using asio::ip::tcp;
@@ -116,6 +93,13 @@ struct Reply {
 class Client {
 public:
     explicit Client(const tcp::endpoint& endpoint) : socket_{io_} { socket_.connect(endpoint); }
+    Client(const Client&) = delete;
+    Client& operator=(const Client&) = delete;
+    Client(Client&&) = delete;
+    Client& operator=(Client&&) = delete;
+    // Written out because GCC 15 deletes the default one, and defined here because it leaves Asio members undestroyed
+    // if it is in another file.
+    ~Client() {}  // NOLINT(modernize-use-equals-default)
 
     void send(std::string_view bytes) { asio::write(socket_, asio::buffer(bytes)); }
     // try_send is false once the server has closed the connection.
@@ -253,11 +237,7 @@ inline std::string post(std::string_view target, std::string_view body, std::str
            "\r\n" + std::string{headers} + "\r\n" + std::string{body};
 }
 
-inline asio::awaitable<std::error_code> pause(std::chrono::steady_clock::duration time) {
-    asio::steady_timer timer{co_await asio::this_coro::executor, time};
-    const auto [error] = co_await timer.async_wait(asio::as_tuple(asio::use_awaitable));
-    co_return error;
-}
+asio::awaitable<std::error_code> pause(std::chrono::steady_clock::duration time);
 
 // eventually waits for a condition that another thread will make true.
 template <typename F>

@@ -1,26 +1,12 @@
-#pragma once
+module ki.testing.router;
 
-#include <ki/router.hpp>
-#include <ki/test/recorder.hpp>
-
-#include <string>
-#include <string_view>
-#include <vector>
+import std;
+import ki;
+import ki.test;
 
 namespace ki::testing {
 
-// Hit is what a named handler saw: its name and the route parameters it was given.
-struct Hit {
-    ki::Status status = ki::Status::ok;
-    std::string name{};
-    std::vector<std::string> keys{};
-    std::vector<std::string> values{};
-    std::string body{};
-};
-
-// named returns a handler that reports its name and the request's route parameters, so tests can tell
-// which handler a request reached the way chi's tests compare handler identities.
-inline ki::Handler named(std::string name) {
+ki::Handler named(std::string name) {
     return [name = std::move(name)](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
         std::string body = name;
         const auto& params = req.route().url_params;
@@ -34,7 +20,7 @@ inline ki::Handler named(std::string name) {
     };
 }
 
-inline Hit serve(const ki::Router& router, std::string method, std::string target) {
+Hit serve(const ki::Router& router, std::string method, std::string target) {
     auto request = ki::test::make_request(std::move(method), std::move(target));
     const auto out = ki::test::Recorder::run(router, request);
     Hit hit{.status = out.status, .name = {}, .keys = {}, .values = {}, .body = out.body};

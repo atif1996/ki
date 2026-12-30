@@ -1,16 +1,13 @@
 // Blocking work on Asio's own thread pool, as the README shows it.
 
-#include "server_support.hpp"
-
-#include <asio/cancel_after.hpp>
-#include <asio/co_spawn.hpp>
-#include <asio/strand.hpp>
-#include <asio/thread_pool.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <stdexcept>
+import std;
+import ki;
+import ki.testing.server;
 
 using namespace ki::testing;
+using namespace std::chrono_literals;
 using ki::Request;
 using ki::Response;
 using ki::Result;

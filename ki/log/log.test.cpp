@@ -1,19 +1,9 @@
 // T1.10 - T1.18
 
-#include <ki/log/log.hpp>
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <atomic>
-#include <chrono>
-#include <cstdint>
-#include <memory>
-#include <mutex>
-#include <ranges>
-#include <string>
-#include <string_view>
-#include <thread>
-#include <vector>
+import std;
+import ki.log;
 
 using namespace std::chrono_literals;
 using ki::log::Attr;

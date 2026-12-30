@@ -1,8 +1,11 @@
-#include <ki/detail/strings.hpp>
+module;
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <string_view>
+module ki;
+
+import std;
+import :detail.strings;
 
 using ki::detail::ascii_lower;
 using ki::detail::equals_ignore_case;

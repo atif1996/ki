@@ -1,11 +1,16 @@
 // Time limits, shutdown and cancellation (plan T5.7 to T5.12).
 
-#include "server_support.hpp"
-
-#include <asio/experimental/awaitable_operators.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+import std;
+import ki;
+import ki.testing.server;
+
 using namespace ki::testing;
+using namespace std::chrono_literals;
+
+// Clang 21 rejects std::future, seen through both std and ki.asio, unless another was used first.
+static_assert(sizeof(std::future<int>) > 0);
 using ki::CancelCause;
 using ki::Request;
 using ki::Response;

@@ -1,12 +1,9 @@
-#pragma once
+module ki:testing.parser;
 
-#include <ki/detail/http1_parser.hpp>
-
-#include <optional>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
+import std;
+import :detail.http1_parser;
+import :headers;
+import :status;
 
 namespace ki::testing {
 

@@ -1,30 +1,12 @@
 // The examples from README.md, compiled and run so the documentation stays accurate.
 
-#include "server_support.hpp"
-
-#include <ki/ki.hpp>
-#include <ki/test/recorder.hpp>
-
-#include <asio/co_spawn.hpp>
-#include <asio/detached.hpp>
-#include <asio/io_context.hpp>
-#include <asio/signal_set.hpp>
-#include <asio/strand.hpp>
-#include <asio/thread_pool.hpp>
-#include <asio/use_awaitable.hpp>
 #include <catch2/catch_test_macros.hpp>
-
-#include <chrono>
 #include <csignal>
-#include <cstddef>
-#include <cstdio>
-#include <optional>
-#include <print>
-#include <string>
-#include <string_view>
-#include <thread>
-#include <utility>
-#include <vector>
+
+import std;
+import ki;
+import ki.test;
+import ki.testing.server;
 
 namespace {
 
