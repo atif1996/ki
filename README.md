@@ -233,12 +233,13 @@ access log have the user's address:
 | Setup | `ServerOptions::client_address` |
 |---|---|
 | Only your load balancer can reach ki | `ki::TrustSender{}` |
-| The same, with CloudFront in front of it | `ki::TrustSender{.proxies = 2}` |
+| The same, and only your CloudFront distribution can reach the load balancer | `ki::TrustSender{.proxies = 2}` |
 | Others can reach ki too | `ki::TrustedProxies{{"10.0.1.0/24"}}`, with your proxies' addresses |
 | No proxy | `ki::DirectClients{}` |
 
-Count only your own proxies, not those on the user's side. If the setting is missing and `X-Forwarded-For` arrives, ki
-warns once through `on_error`:
+`proxies` is how many addresses your own proxies add to `X-Forwarded-For`, usually one each; some [add
+two](docs/behind-a-proxy.md#other-cdns-and-clouds). If it is too high, anyone can forge their address. If the setting
+is missing and `X-Forwarded-For` arrives, ki warns once through `on_error`:
 `X-Forwarded-For from 10.0.1.23 is not used, because ServerOptions::client_address is not set.`
 
 `router.with({ki::require_https()})` answers 403 unless the trusted proxy says that the user came over HTTPS.

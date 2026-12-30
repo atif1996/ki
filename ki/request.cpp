@@ -153,4 +153,8 @@ asio::awaitable<ParsedForm> Request::read_form(FormOptions options) {
     co_return out;
 }
 
+void Request::set_client(const std::optional<asio::ip::address>& address) {
+    client_ = address.transform(detail::plain);
+}
+
 }  // namespace ki

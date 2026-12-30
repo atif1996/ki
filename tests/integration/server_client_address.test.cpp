@@ -4,6 +4,7 @@
 
 import std;
 import ki;
+import ki.test;
 import ki.testing.server;
 
 using namespace ki::testing;
@@ -61,6 +62,16 @@ TEST_CASE("a trusted proxy gives the user's address and scheme", "[REQ-KISERVE-0
     TestServer server{routes(), {.client_address = ki::TrustSender{.proxies = 2}}};
     REQUIRE(Client{server.endpoint}.request(get("/", "X-Forwarded-For: 203.0.113.7, 198.51.100.9\r\n")).body ==
             "203.0.113.7");
+}
+
+TEST_CASE("an address that middleware sets is in the same form", "[REQ-KISERVE-042]") {
+    auto request = ki::test::make_request("GET", "/");
+    request.set_client(asio::ip::make_address("::ffff:203.0.113.7"));
+    REQUIRE(request.client() == asio::ip::make_address("203.0.113.7"));
+    request.set_client(asio::ip::make_address("fe80::1%1"));
+    REQUIRE(request.client() == asio::ip::make_address("fe80::1"));
+    request.set_client(std::nullopt);
+    REQUIRE_FALSE(request.client());
 }
 
 TEST_CASE("without a trusted proxy the user is the connected client", "[REQ-KISERVE-042][REQ-KISERVE-043]") {

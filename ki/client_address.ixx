@@ -11,8 +11,9 @@ struct DirectClients {};
 // TrustSender says that whoever connects to ki is a proxy, whatever its address. Use it only if nothing but your proxy
 // can reach ki, for example because of an AWS security group. Otherwise anyone can forge their address.
 struct TrustSender {
-    // proxies is how many of your own proxies each request passes through, such as 2 for CloudFront and a load
-    // balancer. Do not count those on the user's side.
+    // proxies is how many addresses your own proxies add to X-Forwarded-For. Most add one each, so it is 2 for
+    // CloudFront and an AWS load balancer, but Google Cloud's load balancer adds two. If it is too high, anyone can
+    // forge their address.
     std::size_t proxies = 1;
 };
 

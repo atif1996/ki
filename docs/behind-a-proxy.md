@@ -16,8 +16,9 @@ are the user's address, and `ki::require_https` works.
 | Others can reach ki too | `ki::TrustedProxies{{"10.0.1.0/24", "10.0.2.0/24"}}` | The ranges hold every proxy, and nobody else |
 | AWS Network Load Balancer | `ki::DirectClients{}` | `preserve_client_ip.enabled` is on for the target group. For TCP, it is on by default for instance targets and off for IP targets |
 
-**Count only your own proxies,** those that you run or pay for. You need not know what is on the user's side, such as a
-company proxy or a VPN: the user's address is the one that connected to the first of your proxies.
+**Count only your own proxies,** those that you run or pay for, and most add one address each; see [other CDNs and
+clouds](#other-cdns-and-clouds) for those that do not. You need not know what is on the user's side, such as a company
+proxy or a VPN: the user's address is the one that connected to the first of your proxies.
 
 ```
 company proxy  ──►  CloudFront  ──►  load balancer  ──►  ki
@@ -289,6 +290,9 @@ not come through the CDN can forge those.
 - Make sure that the load balancer can be reached only through your distribution, for example with a
   [VPC origin](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html).
   Otherwise, a request sent straight to the load balancer can forge the user's address.
+- For `require_https`, set the viewer protocol policy to redirect HTTP to HTTPS or to allow only HTTPS, and let
+  CloudFront connect to the load balancer over HTTPS. The load balancer reports how CloudFront connected, not how the
+  user did: a user on HTTP would pass if CloudFront used HTTPS, and one on HTTPS would get 403 if it used HTTP.
 - If some requests skip CloudFront by design, see [above](#when-requests-come-by-different-routes).
 
 **nginx**

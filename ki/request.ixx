@@ -55,7 +55,7 @@ public:
     // empty if a trusted proxy did not give an address. IPv4-mapped addresses are IPv4, and IPv6 ones have no zone.
     [[nodiscard]] const std::optional<asio::ip::address>& client() const noexcept { return client_; }
     // set_client replaces what client returns, for tests and for middleware that knows better.
-    void set_client(std::optional<asio::ip::address> address) noexcept { client_ = std::move(address); }
+    void set_client(const std::optional<asio::ip::address>& address);
     // is_https reports whether a trusted proxy said that the user came over HTTPS.
     [[nodiscard]] bool is_https() const noexcept { return https_; }
     void set_https(bool https) noexcept { https_ = https; }
