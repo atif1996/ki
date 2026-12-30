@@ -1,15 +1,14 @@
 // Files through a server: large, resumed, and changing while they are sent.
 
-#include "server_support.hpp"
-#include "temporary_folder.hpp"
-
-#include <asio/thread_pool.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <filesystem>
-#include <fstream>
+import std;
+import ki;
+import ki.testing.server;
+import ki.testing.folder;
 
 using namespace ki::testing;
+using namespace std::chrono_literals;
 
 namespace {
 

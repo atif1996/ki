@@ -1,13 +1,7 @@
-#include <ki/router.hpp>
+module ki;
 
-#include <ki/detail/strings.hpp>
-
-#include <algorithm>
-#include <map>
-#include <optional>
-#include <string>
-#include <utility>
-#include <vector>
+import std;
+import ki.detail.strings;
 
 namespace ki {
 

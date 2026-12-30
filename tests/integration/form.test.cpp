@@ -1,14 +1,10 @@
 // T1.27
 
-#include <ki/handler.hpp>
-#include <ki/test/recorder.hpp>
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
+import std;
+import ki;
+import ki.test;
 
 namespace {
 

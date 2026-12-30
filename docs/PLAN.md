@@ -57,14 +57,14 @@ internally. The guarantee is that ki never *throws* for expected conditions, not
 | Escaped paths | Go's ServeMux behaviour: paths and patterns are matched after decoding each segment, so `/%61` matches `/a`; a decoded `%2F` never splits a segment and parameter values are decoded once. The router works on a routing form that re-escapes `%`, `/`, `{`, `}` and `*` inside segments. chi's raw-path matching (parameters still encoded) is not kept. |
 | HEAD and path cleaning | Opt-in middleware as in chi (GetHead, CleanPath), enabled in the example server's default stack. |
 | Router lifetime | Routes are registered before serving; the router is frozen when the server starts and later registration returns an error. Matching is lock-free. |
-| Build | CMake ≥ 3.25, presets, Ninja, target-based, `FILE_SET HEADERS`, installed `ki-config.cmake`. |
+| Build | CMake 4.4, presets, Ninja, target-based, `FILE_SET CXX_MODULES`, installed `ki-config.cmake`. |
 | Packaging | Conan 2 primary (verified locally), vcpkg manifest secondary (verified in CI). CMake uses only `find_package`. |
-| Linkage | Dev builds and CI build **shared** to prove exports and transitive linking; CI also builds static. Consumers default to **static**. Unit tests link the same shared libraries as everything else, so they exercise the exports too; a library's private headers are visible to its own tests because the source root is the build-tree include directory. |
+| Linkage | Dev builds and CI build **shared** to prove exports and transitive linking; CI also builds static. Consumers default to **static**. Windows supports only static. Unit tests link the same shared libraries as everything else, so they exercise the exports too; private modules are object libraries that the tests link directly. |
 | Request and Response | Concrete classes, not interfaces. The transport (HTTP/1.1 connection, test recorder, later HTTP/2) sits behind `ki::detail::ResponseTransport` / `BodySource`. Response always tracks status, bytes written and state, so middleware never wraps it. |
 | Handler type | `std::function<asio::awaitable<Result>(Request&, Response&)>`. `std::move_only_function` was planned but libc++ does not ship it yet; handlers needing move-only state hold it through `std::shared_ptr`. Revisit when libc++ ships it. |
-| Request values | `ki::ContextKey<T>` identified by name (works across shared libraries, may be declared `inline` in a header), with a compile-time type fingerprint so a name reused with another type reads as absent. Accessed through `req.set` / `get` / `value_or` / `with`. |
+| Request values | `ki::ContextKey<T>` identified by name (works across shared libraries, may be declared `inline` in a module), with a compile-time type fingerprint so a name reused with another type reads as absent. Accessed through `req.set` / `get` / `value_or` / `with`. |
 | Cancellation | Every root coroutine ki spawns disables Asio's `throw_if_cancelled`, which otherwise makes each `co_await` after a cancellation throw. Cancellation reaches handlers only as error codes equal to `std::errc::operation_canceled`. |
-| C++ modules | Headers are the interface. Each library also has a module that re-exports its header API (`import ki;`, `ki.log`, `ki.test`), built as a separate static target (`ki::ki_module`, ...) so header users never depend on module support. `KI_MODULES=AUTO` compiles a module exporting an Asio coroutine at configure time and builds the modules only if it works; elsewhere the build falls back to headers. In December 2026 the check passes on Clang 19, 21 and 23 and fails on Apple Clang 21 and GCC 14, 15 and 16.2. CI builds modules on Clang 21 and checks the fallback on GCC 15. |
+| C++ modules | ki is written as modules and has no headers; Asio is wrapped in `ki.asio`. See [ADR 0005](adr/0005-modules-only.md). |
 | Version source | `project(ki VERSION …)` in `CMakeLists.txt`. The Conan recipe reads it; `vcpkg.json` duplicates it and T0.9 catches drift. |
 | License | MPL-2.0: changes to ki's files stay open, programs using ki may carry any license, and static linking, templates and modules impose nothing further (LGPL's relinking rule would). Ported chi, go-radix and Go code keeps its notices in `LICENSE-THIRD-PARTY.md`. |
 | CI | GitHub Actions, `.github/workflows/build-test.yaml`. |
@@ -78,23 +78,24 @@ internally. The guarantee is that ki never *throws* for expected conditions, not
 
 ## Layout
 
-ki follows the layout of the [moderncpp template](https://github.com/atif1996/moderncpp): headers and sources
+ki follows the layout of the [moderncpp template](https://github.com/atif1996/moderncpp): module interfaces and sources
 together in a directory named after the package, unit tests next to the code, and no `include/` or `src/`
-split. Installing puts the public headers under `<prefix>/include/ki/`.
+split. Installing puts the public modules under `<prefix>/lib/ki/modules/`.
 
 ```
 ki/                               # repository root
 ├── CMakeLists.txt  CMakePresets.json  conanfile.py  vcpkg.json
 ├── cmake/                        # AddLibrary.cmake (ki_add_library), Warnings.cmake, config and version templates
-├── ki/                           # the main library, ki::ki: HTTP types and the router; <ki/router.hpp>
-│   ├── *.hpp  *.cpp              # public headers and their sources, side by side
+├── ki/                           # the main library, ki::ki: the router and the server; import ki
+│   ├── *.ixx  *.cpp              # public modules and their sources, side by side
+│   ├── asio/  http/              # ki.asio, which wraps Asio, and ki.http, the HTTP types
 │   ├── *.test.cpp                # unit tests, next to the code they test
-│   ├── detail/                   # private headers and sources; not installed
-│   ├── log/                      # ki::log, structured logging; <ki/log/log.hpp>
-│   └── test/                     # ki::test, the Recorder for testing handlers; <ki/test/recorder.hpp>
+│   ├── detail/                   # private modules and sources; not installed
+│   ├── log/                      # ki::log, structured logging; import ki.log
+│   └── test/                     # ki::test, the Recorder for testing handlers; import ki.test
 ├── tests/
 │   ├── conformance/              # the ported chi and Go router suites
-│   ├── integration/              # several libraries together through their public headers
+│   ├── integration/              # several libraries together through their modules
 │   ├── consumer/                 # separate project built against the installed package; the Conan package test
 │   ├── support/                  # helpers shared by the tests above
 │   ├── security/  compile_fail/  fuzz/        # later phases
@@ -114,7 +115,7 @@ the main library; `ki/auth/`, `ki/jwt/`, `ki/json/` and `ki/metrics/` are opt-in
 
 ## Phases
 
-Platform key: **L** Linux (GCC 15, Clang 21), **M** macOS (Apple Clang), **W** Windows (MSVC 19.52).
+Platform key: **L** Linux (GCC 15, Clang 21), **M** macOS (Homebrew's LLVM), **W** Windows (MSVC 19.52).
 "Local" means verified on the development Mac before the phase is reported done; everything else is
 verified by CI once a remote exists.
 
@@ -127,19 +128,18 @@ Deliverables: CMake target and install/export, presets, Conan recipe and its pac
 |---|---|---|---|
 | T0.1 | Dev build: `conan install . -s compiler.cppstd=23 --build=missing -o "ki/*:shared=True"`, `cmake --preset conan-debug`, build, `ctest` (Debug and Release) | Builds warning-free, all tests pass | Local, L M W |
 | T0.2 | Toolchain smoke tests | (a) `std::expected` usable; (b) an Asio coroutine awaits a timer with `as_tuple` and receives an error code, no exception; (c) llhttp parses two pipelined requests from one buffer and reports 2 completed messages | Local, L M W |
-| T0.3 | `conan create . -s compiler.cppstd=23 --build=missing` | Package builds, its tests run, `tests/consumer` links `ki::ki` and prints a version equal to `KI_VERSION_STRING` | Local, L M W |
-| T0.4 | T0.3 with `-o "ki/*:shared=True"` | Consumer calls `ki::version()` from the shared library (on Windows: through the DLL export) | Local, L M W |
+| T0.3 | `conan create . -s compiler.cppstd=23 --build=missing` | Package builds, its tests run, `tests/consumer` links `ki::ki` and prints a version equal to `ki::version_string` | Local, L M W |
+| T0.4 | T0.3 with `-o "ki/*:shared=True"` | Consumer calls `ki::version()` from the shared library | Local, L M |
 | T0.5 | `cmake --install` to a temporary prefix, then build `tests/consumer` with only `CMAKE_PREFIX_PATH` | `find_package(ki)` resolves asio and RE2 transitively; consumer builds and runs | Local, L |
 | T0.6 | vcpkg: `cmake --preset vcpkg-release`, build, `ctest` | Dependencies resolve from the pinned baseline; tests pass | L |
 | T0.7 | Subproject: a consumer uses `add_subdirectory(ki)` | `ki::ki` works; ki's tests are not built | Local |
-| T0.8 | C++ standard enforcement | (a) A consumer with no `CMAKE_CXX_STANDARD` compiles as C++23; (b) `conan create` with `cppstd=20` stops in `validate()` with a "requires C++23" message | Local |
+| T0.8 | C++ standard enforcement | `conan create` with `cppstd=20` stops in `validate()` with a "requires C++23" message | Local |
 | T0.9 | Version consistency | `CMakeLists.txt`, `conan inspect .`, `vcpkg.json` and runtime `ki::version()` agree; any mismatch fails CI | Local, L |
 | T0.10 | Warnings | Zero warnings with `-Wall -Wextra -Wpedantic -Werror` / `/W4 /WX /permissive-`; flags apply to ki's own CI only, never to consumers | Local, L M W |
-| T0.11 | Header self-sufficiency | Each public header compiles alone in its own translation unit | Local |
 | T0.12 | No private dependencies leak | Installed `ki-config.cmake`, the Conan package and `vcpkg.json` reference no libpq/SQL dependency; Glaze and prometheus-cpp appear only when their options are on; civetweb and `prometheus-cpp::pull` never appear | Local, L |
 | T0.13 | Policy gates | The `throw` grep gate and clang-tidy run clean | Local, L |
 | T0.14 | Clean tree | `git status` is clean after every build above | Local |
-| T0.15 | CI matrix | Green on L, M, W in shared and static | L M W |
+| T0.15 | CI matrix | Green on L and M in shared and static, and on W in static | L M W |
 
 Done when: T0.1–T0.5, T0.7–T0.14 pass locally, and T0.6, T0.15 pass in CI (or are recorded as
 blocked on a missing remote).

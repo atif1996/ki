@@ -1,16 +1,6 @@
 // Many connections over several threads (plan T5.14).
 
-#include "server_support.hpp"
-
 #include <catch2/catch_test_macros.hpp>
-
-#include <algorithm>
-#include <format>
-#include <set>
-#include <string>
-#include <string_view>
-#include <system_error>
-
 #if !defined(_WIN32)
 #include <sys/resource.h>
 #endif
@@ -18,7 +8,12 @@
 #include <sys/sysctl.h>
 #endif
 
+import std;
+import ki;
+import ki.testing.server;
+
 using namespace ki::testing;
+using namespace std::chrono_literals;
 using ki::Request;
 using ki::Response;
 using ki::Result;

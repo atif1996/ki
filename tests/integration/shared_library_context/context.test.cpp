@@ -1,14 +1,11 @@
 // T1.5: a context key declared in a header must be the same key on both sides of a shared-library boundary.
 
-#include "probe.hpp"
-
-#include <ki/context.hpp>
-#include <ki/request.hpp>
-#include <ki/test/recorder.hpp>
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <string>
+import std;
+import ki;
+import ki.test;
+import ki.testing.probe;
 
 TEST_CASE("a key declared in a header is the same key in another shared library") {
     auto request = ki::test::make_request("GET", "/");

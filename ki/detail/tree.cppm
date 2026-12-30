@@ -1,0 +1,100 @@
+// .cppm, not .ixx, as a workaround for Windows: Visual Studio takes every .ixx file for a public interface.
+module ki:detail.tree;
+
+import std;
+import ki.http;
+import :handler;
+
+extern "C++" {  // RE2 belongs to its own library, not to this module
+namespace re2 {
+class RE2;
+}
+}
+
+namespace ki::detail {
+
+struct RouterState;
+
+enum class NodeType : std::uint8_t { static_text, regexp, param, catch_all };
+inline constexpr std::size_t node_type_count = 4;
+
+// Endpoint keys besides real method names: one for every method, and the stub chi installs for mounts.
+inline constexpr std::string_view any_method = "*";
+inline constexpr std::string_view stub_method = "#stub";
+
+struct Endpoint {
+    Handler handler{};                      // with inline middlewares applied
+    Handler endpoint{};                     // as registered, for walk()
+    std::vector<Middleware> middlewares{};  // inline middlewares, for walk()
+    std::uint64_t id = 0;                   // identifies the registered handler; a mount's stub shares the mount's id
+    std::string pattern{};
+    bool catch_all = false;  // the pattern ends in "*" or "{name...}"
+    std::vector<std::string> param_keys{};
+};
+
+using Endpoints = std::map<std::string, Endpoint, std::less<>>;
+
+struct Node {
+    NodeType type = NodeType::static_text;
+    char label = 0;
+    char tail = 0;
+    std::string prefix{};
+    std::shared_ptr<const re2::RE2> regex{};
+    std::optional<Endpoints> endpoints{};  // engaged on leaves
+    std::array<std::vector<std::unique_ptr<Node>>, node_type_count> children{};
+    std::shared_ptr<RouterState> subroutes{};
+};
+
+using NodeRef = std::optional<std::reference_wrapper<const Node>>;
+
+// Methods is the endpoint keys an insertion sets. all adds any_method, and stub the mount stub.
+struct Methods {
+    std::vector<std::string> names{};
+    bool all = false;
+    bool stub = false;
+};
+
+// FindState is what a lookup found: the parameters, and the methods allowed if the method did not match. values point
+// into the searched path.
+struct FindState {
+    std::vector<std::string> keys{};
+    std::vector<std::string_view> values{};
+    std::vector<std::string> methods_allowed{};
+    bool method_not_allowed = false;
+};
+
+// routing_path converts a raw request path to routing form: decoded, except for escapes of '%', '/', '{', '}' and '*'.
+[[nodiscard]] std::string routing_path(std::string_view raw_path);
+
+// routing_pattern converts a validated pattern to routing form; "{name...}" becomes "*".
+[[nodiscard]] std::string routing_pattern(std::string_view pattern);
+
+// pattern_shape is a routing pattern without its parameter names.
+[[nodiscard]] std::string pattern_shape(std::string_view routing_pattern);
+
+// decode_value turns a value captured from a routing-form path back into the text it stands for.
+[[nodiscard]] std::string decode_value(std::string_view value);
+
+// Tree finds the endpoint for a method and path. Patterns must pass parse before insert.
+class Tree {
+public:
+    // parse checks a pattern's braces, wildcard position, regexes and parameter names, and returns the
+    // parameter names in order.
+    [[nodiscard]] static std::expected<std::vector<std::string>, Error> parse(std::string_view pattern);
+
+    // insert adds an endpoint at a routing-form pattern and returns the leaf node. The endpoint carries the
+    // pattern as written and its parameter names.
+    Node& insert(const Methods& methods, std::string_view routing_pattern, const Endpoint& endpoint);
+
+    [[nodiscard]] NodeRef find(std::string_view method, std::string_view path, FindState& state) const;
+
+    // find_pattern reports whether a registered route has the same shape as pattern.
+    [[nodiscard]] bool find_pattern(std::string_view pattern) const;
+
+    [[nodiscard]] const Node& root() const noexcept { return root_; }
+
+private:
+    Node root_{};
+};
+
+}  // namespace ki::detail

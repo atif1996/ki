@@ -1,20 +1,8 @@
-#include <ki/server.hpp>
+module ki;
 
-#include <ki/detail/connection.hpp>
-#include <ki/detail/deadline.hpp>
-#include <ki/timeout.hpp>
-
-#include <asio/as_tuple.hpp>
-#include <asio/co_spawn.hpp>
-#include <asio/detached.hpp>
-#include <asio/error.hpp>
-#include <asio/post.hpp>
-#include <asio/strand.hpp>
-#include <asio/this_coro.hpp>
-#include <asio/use_awaitable.hpp>
-
-#include <algorithm>
-#include <utility>
+import std;
+import :detail.connection;
+import ki.detail.deadline;
 
 namespace ki {
 namespace {

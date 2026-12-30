@@ -63,7 +63,7 @@ def check_policy(_args):
     for directory in ("ki",):
         for path in sorted((ROOT / directory).rglob("*")):
             # Tests sit next to the code; the rules are for the library, not for its tests.
-            if path.suffix not in {".hpp", ".cpp", ".cppm", ".h", ".ipp"} or path.name.endswith(".test.cpp"):
+            if path.suffix not in {".hpp", ".cpp", ".ixx", ".cppm", ".h", ".ipp"} or path.name.endswith(".test.cpp"):
                 continue
             code = strip_comments_and_strings(path.read_text(encoding="utf-8"))
             for lineno, line in enumerate(code.splitlines(), start=1):
@@ -138,7 +138,9 @@ def check_consumers(args):
     deps = Path(args.deps).resolve()
     prefix = work / "prefix"
     version = re.search(r"project\(ki\s+VERSION\s+(\S+)", (ROOT / "CMakeLists.txt").read_text()).group(1)
-    common = [f"-DCMAKE_BUILD_TYPE={args.config}", f"-DBUILD_SHARED_LIBS={'ON' if args.shared else 'OFF'}"]
+    common = ["-G", "Ninja", f"-DCMAKE_BUILD_TYPE={args.config}", f"-DBUILD_SHARED_LIBS={'ON' if args.shared else 'OFF'}"]
+    if std_modules := os.environ.get("KI_STD_MODULES"):
+        common.append(f"-DCMAKE_CXX_STDLIB_MODULES_JSON={std_modules}")
     build = ["--config", args.config]
 
     # T0.5: plain CMake install, then a find_package consumer with only CMAKE_PREFIX_PATH set.
@@ -169,8 +171,8 @@ def check_consumers(args):
 def check_fuzz(args):
     """Build the fuzzers and run each; a finding is written to the work directory and fails the check."""
     work = Path(args.work_dir).resolve()
-    run(["cmake", "-S", ROOT, "-B", work, "-DCMAKE_BUILD_TYPE=Release", "-DKI_BUILD_TESTS=OFF", "-DKI_BUILD_FUZZERS=ON",
-         "-DKI_MODULES=OFF", f"-DCMAKE_PREFIX_PATH={Path(args.deps).resolve()}"])
+    run(["cmake", "-S", ROOT, "-B", work, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DKI_BUILD_TESTS=OFF", "-DKI_BUILD_FUZZERS=ON",
+         f"-DCMAKE_PREFIX_PATH={Path(args.deps).resolve()}"])
     for name in FUZZERS:
         corpus = work / "corpus" / name
         corpus.mkdir(parents=True, exist_ok=True)

@@ -1,18 +1,11 @@
-#include <ki/detail/connection.hpp>
+module ki;
 
-#include <ki/detail/cancellable.hpp>
-#include <ki/detail/deadline.hpp>
-#include <ki/detail/http_date.hpp>
-#include <ki/detail/strings.hpp>
-
-#include <asio/error.hpp>
-
-#include <algorithm>
-#include <array>
-#include <charconv>
-#include <format>
-#include <memory>
-#include <utility>
+import std;
+import :detail.connection;
+import :detail.cancellable;
+import ki.detail.deadline;
+import ki.detail.http_date;
+import ki.detail.strings;
 
 namespace ki::detail {
 namespace {
@@ -20,7 +13,6 @@ namespace {
 using asio::ip::tcp;
 constexpr auto checked = asio::as_tuple(asio::use_awaitable);
 
-constexpr std::size_t read_size = std::size_t{16} << 10U;
 // A response that ends within this many bytes is sent whole, with a Content-Length; a longer one of unknown length
 // is chunked.
 constexpr std::size_t whole_response = std::size_t{4} << 10U;
@@ -279,22 +271,6 @@ private:
     std::optional<Error> failure_{};
 };
 
-Connection::Connection(std::shared_ptr<ServerState> server, tcp::socket socket, std::uint64_t id)
-    : server_{std::move(server)},
-      socket_{std::move(socket)},
-      id_{id},
-      parser_{{.max_header_bytes = server_->options.max_header_bytes,
-               .max_header_count = server_->options.max_header_count,
-               .max_target = server_->options.max_target}},
-      buffer_(read_size),
-      read_done_{socket_.get_executor(), std::chrono::steady_clock::time_point::max()},
-      watchdog_{socket_.get_executor()} {}
-
-Connection::~Connection() {
-    const std::scoped_lock lock{server_->mutex};
-    server_->connections.erase(id_);
-}
-
 asio::awaitable<void> Connection::run(std::shared_ptr<Connection> self) {
     co_await asio::this_coro::throw_if_cancelled(false);
     auto next = Next::request;
@@ -453,6 +429,8 @@ asio::awaitable<void> Connection::close() {
     (void)socket_.close(ignored);
 }
 
+// The one outstanding read is not tied to who waits for it: while a handler works on a request that has fully arrived,
+// the same read notices the client leaving or takes in the next request.
 void Connection::start_read() {
     if (reading_ || read_error_ || !input_.empty()) {
         return;

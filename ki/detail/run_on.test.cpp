@@ -1,15 +1,8 @@
-#include <ki/detail/run_on.hpp>
-
-#include <asio/bind_cancellation_slot.hpp>
-#include <asio/cancellation_signal.hpp>
-#include <asio/io_context.hpp>
-#include <asio/this_coro.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <exception>
-#include <functional>
-#include <new>
-#include <optional>
+import std;
+import ki.asio;
+import ki.detail.run_on;
 
 using ki::detail::run_on;
 

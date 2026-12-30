@@ -1,14 +1,8 @@
-#include <ki/router.hpp>
+module ki;
 
-#include <ki/redirect.hpp>
-
-#include <ki/detail/strings.hpp>
-#include <ki/detail/tree.hpp>
-
-#include <algorithm>
-#include <cstdint>
-#include <ranges>
-#include <utility>
+import std;
+import ki.detail.strings;
+import :detail.tree;
 
 namespace ki::detail {
 

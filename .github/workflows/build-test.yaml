@@ -10,6 +10,8 @@ on:
 
 env:
   CTEST_OUTPUT_ON_FAILURE: 1
+  # CMakeLists.txt turns on `import std;` for this version of CMake.
+  CMAKE_VERSION: 4.4.5
 
 jobs:
   build:
@@ -24,15 +26,16 @@ jobs:
       matrix:
         config:
           - { name: linux-gcc-15, os: ubuntu-26.04, cc: gcc-15, cxx: g++-15, apt: g++-15 }
-          - { name: linux-clang-21, os: ubuntu-26.04, cc: clang-21, cxx: clang++-21, apt: "clang-21 libclang-rt-21-dev llvm-21" }
-          - { name: macos, os: macos-26, xcode: "26.6" }
+          - { name: linux-clang-21, os: ubuntu-26.04, cc: clang-21, cxx: clang++-21, apt: "clang-21 clang-tools-21 libclang-rt-21-dev llvm-21" }
+          - { name: macos, os: macos-26, brew: llvm }
           - { name: windows-msvc, os: windows-2025 }
         linkage: [static, shared]
-        # macOS is a developer platform: it builds after merging, not on every pull request commit.
+        # macOS is a developer platform: it builds after merging, not on every pull request commit. Windows supports
+        # only static libraries.
         exclude: >-
           ${{ github.event_name == 'pull_request'
-          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "xcode": "26.6"} }]')
-          || fromJSON('[]') }}
+          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "brew": "llvm"}}, {"config": {"name": "windows-msvc", "os": "windows-2025"}, "linkage": "shared"}]')
+          || fromJSON('[{"config": {"name": "windows-msvc", "os": "windows-2025"}, "linkage": "shared"}]') }}
     defaults:
       run:
         shell: bash
@@ -49,22 +52,36 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Conan
-        run: pip install "conan>=2.33,<3"
+        run: pip install "conan>=2.33,<3" cmake==${{ env.CMAKE_VERSION }} ninja
       - name: Install compiler
         if: matrix.config.apt
         run: sudo apt-get update && sudo apt-get install -y ${{ matrix.config.apt }}
-      - name: Select Xcode
-        if: matrix.config.xcode
-        run: echo "DEVELOPER_DIR=/Applications/Xcode_${{ matrix.config.xcode }}.app/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Install Homebrew's LLVM
+        if: matrix.config.brew
+        # Apple Clang cannot build modules with CMake.
+        run: |
+          brew install ${{ matrix.config.brew }}
+          llvm="$(brew --prefix ${{ matrix.config.brew }})"
+          echo "KI_CC=$llvm/bin/clang" >> "$GITHUB_ENV"
+          # CMake does not find where Homebrew puts the description of the std module.
+          echo "KI_STD_MODULES=$(find "$llvm/" -name libc++.modules.json | head -1)" >> "$GITHUB_ENV"
+          echo "KI_CXX=$llvm/bin/clang++" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$llvm/lib/c++ -Wl,-rpath,$llvm/lib/c++" >> "$GITHUB_ENV"
       - name: Conan profile
         run: |
-          if [ -n "${{ matrix.config.cc }}" ]; then
-            export CC=${{ matrix.config.cc }} CXX=${{ matrix.config.cxx }}
+          cc="${{ matrix.config.cc }}" cxx="${{ matrix.config.cxx }}"
+          cc="${cc:-${KI_CC:-}}" cxx="${cxx:-${KI_CXX:-}}"
+          if [ -n "$cc" ]; then
+            export CC="$cc" CXX="$cxx"
           fi
           conan profile detect --force
-          if [ -n "${{ matrix.config.cc }}" ]; then
-            printf '[conf]\ntools.build:compiler_executables={"c": "%s", "cpp": "%s"}\n' \
-              "${{ matrix.config.cc }}" "${{ matrix.config.cxx }}" >> "$(conan profile path default)"
+          if [ -n "$cc" ]; then
+            printf '[conf]\ntools.build:compiler_executables={"c": "%s", "cpp": "%s"}\n' "$cc" "$cxx" \
+              >> "$(conan profile path default)"
+          fi
+          if [ -n "${KI_STD_MODULES:-}" ]; then
+            printf 'tools.cmake.cmaketoolchain:extra_variables={"CMAKE_CXX_STDLIB_MODULES_JSON": "%s"}\n' \
+              "$KI_STD_MODULES" >> "$(conan profile path default)"
           fi
           cat "$(conan profile path default)"
       - name: Build and test
@@ -139,46 +156,24 @@ jobs:
       - name: Package and build the consumer project
         run: conan create . -s compiler.cppstd=23 -o "&:shared=$SHARED" --build=missing
       - name: Plain CMake consumers
+        # With the compiler ki was built with, because a program's modules must all come from one compiler.
         run: |
-          # Single-config generators put the generators under the build type; multi-config ones (MSVC) do not.
           deps=build/Release/generators
-          [ -d "$deps" ] || deps=build/generators
-          python scripts/ci_checks.py consumers --deps "$deps" $([ "$SHARED" = True ] && echo --shared)
+          if [ "$RUNNER_OS" = Windows ]; then
+            export CC=cl CXX=cl
+            cmd //c "$(cygpath -w "$deps/conanvcvars.bat") && python scripts/ci_checks.py consumers --deps $deps"
+          else
+            cc="${{ matrix.config.cc }}" cxx="${{ matrix.config.cxx }}"
+            export CC="${cc:-$KI_CC}" CXX="${cxx:-$KI_CXX}"
+            python scripts/ci_checks.py consumers --deps "$deps" $([ "$SHARED" = True ] && echo --shared)
+          fi
 
-  modules:
-    name: modules (${{ matrix.cc }}, KI_MODULES=${{ matrix.modules }})
-    runs-on: ubuntu-26.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Clang 21 must build the modules; GCC 15 must fall back to headers and still pass.
-          - { cc: clang-21, cxx: clang++-21, apt: "clang-21 clang-tools-21", modules: "ON" }
-          - { cc: gcc-15, cxx: g++-15, apt: g++-15, modules: AUTO }
-    env:
-      CC: ${{ matrix.cc }}
-      CXX: ${{ matrix.cxx }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Install Conan, Ninja and the compiler
-        run: |
-          pip install "conan>=2.33,<3"
-          sudo apt-get update && sudo apt-get install -y ninja-build ${{ matrix.apt }}
-          conan profile detect --force
-      - name: Build and test with Ninja
-        run: >
-          conan build . -s compiler.cppstd=23 -c user.project:werror=True
-          -c user.project:modules=${{ matrix.modules }}
-          -c tools.cmake.cmaketoolchain:generator=Ninja --build=missing
-
+  # With Clang: GCC 15 crashes when it compiles `std` with these flags.
   sanitizers:
     runs-on: ubuntu-26.04
     env:
-      CC: gcc-15
-      CXX: g++-15
+      CC: clang-21
+      CXX: clang++-21
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -186,10 +181,10 @@ jobs:
           python-version: "3.12"
       - name: Install Conan and the compiler
         run: |
-          pip install "conan>=2.33,<3"
-          sudo apt-get update && sudo apt-get install -y g++-15
+          pip install "conan>=2.33,<3" cmake==${{ env.CMAKE_VERSION }} ninja
+          sudo apt-get update && sudo apt-get install -y clang-21 clang-tools-21 libclang-rt-21-dev
           conan profile detect --force
-      # The flags apply to ki only: abseil failed to compile with GCC 14 under them.
+      # The flags apply to ki only.
       - name: Build and test with AddressSanitizer and UndefinedBehaviorSanitizer
         run: >
           conan build . -s compiler.cppstd=23 --build=missing
@@ -210,8 +205,8 @@ jobs:
           python-version: "3.12"
       - name: Install Conan and the compiler
         run: |
-          pip install "conan>=2.33,<3"
-          sudo apt-get update && sudo apt-get install -y clang-21 libclang-rt-21-dev
+          pip install "conan>=2.33,<3" cmake==${{ env.CMAKE_VERSION }} ninja
+          sudo apt-get update && sudo apt-get install -y clang-21 clang-tools-21 libclang-rt-21-dev
           conan profile detect --force
       - name: Build and test with ThreadSanitizer
         run: >
@@ -225,8 +220,8 @@ jobs:
   checks:
     runs-on: ubuntu-26.04
     env:
-      CC: gcc-15
-      CXX: g++-15
+      CC: clang-21
+      CXX: clang++-21
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -234,11 +229,11 @@ jobs:
           python-version: "3.12"
       - name: Install Conan, clang-format and clang-tidy
         run: |
-          pip install "conan>=2.33,<3" clang-format==22.1.8 clang-tidy==22.1.8
-          sudo apt-get update && sudo apt-get install -y g++-15
+          pip install "conan>=2.33,<3" cmake==${{ env.CMAKE_VERSION }} ninja clang-format==22.1.8
+          sudo apt-get update && sudo apt-get install -y clang-21 clang-tools-21 clang-tidy-21
           conan profile detect --force
       - name: Formatting
-        run: git ls-files '*.cpp' '*.cppm' '*.hpp' | xargs clang-format --dry-run --Werror
+        run: git ls-files '*.cpp' '*.cppm' '*.ixx' | xargs clang-format --dry-run --Werror
       - name: Policy
         run: python scripts/ci_checks.py policy
       - name: Versions
@@ -261,12 +256,16 @@ jobs:
       CXX: g++-15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       # The image's vcpkg checkout has local changes, so a fresh clone reaches the manifest baseline.
       - name: Install vcpkg, Ninja and the compiler
         run: |
           git clone --quiet https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
           "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
-          sudo apt-get update && sudo apt-get install -y ninja-build g++-15
+          pip install cmake==${{ env.CMAKE_VERSION }} ninja
+          sudo apt-get update && sudo apt-get install -y g++-15
           echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
       - name: Build and test
         run: |
@@ -304,7 +303,7 @@ jobs:
   # which runs only on main.
   build-and-test:
     if: always()  # a skipped check would count as passed
-    needs: [build, modules, sanitizers, threads-and-fuzzing, checks, vcpkg]
+    needs: [build, sanitizers, threads-and-fuzzing, checks, vcpkg]
     runs-on: ubuntu-26.04
     env:
       RESULTS: ${{ toJSON(needs) }}

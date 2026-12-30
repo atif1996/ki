@@ -1,15 +1,9 @@
 // T1.22 - T1.25
 
-#include <ki/query.hpp>
-#include <ki/request.hpp>
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstdint>
-#include <map>
-#include <string>
-#include <string_view>
-#include <vector>
+import std;
+import ki;
 
 namespace {
 

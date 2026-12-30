@@ -1,20 +1,11 @@
 // T2.3 - T2.13: chi's mux tests, ported. Each case names its chi test.
 
-#include "router_support.hpp"
-
-#include <ki/router.hpp>
-#include <ki/test/recorder.hpp>
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <algorithm>
-#include <atomic>
-#include <map>
-#include <span>
-#include <string>
-#include <thread>
-#include <typeinfo>
-#include <vector>
+import std;
+import ki;
+import ki.test;
+import ki.testing.router;
 
 using ki::Handler;
 using ki::Middleware;

@@ -1,6 +1,7 @@
-#include "probe.hpp"
+module ki.testing.probe;
 
-#include <utility>
+import std;
+import ki;
 
 void probe_set(ki::Request& request, std::string value) { request.set(probe_key, std::move(value)); }
 

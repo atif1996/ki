@@ -1,0 +1,43 @@
+export module ki.http:url;
+
+import std;
+import :error;
+
+export namespace ki::url {
+
+// TargetForm is the RFC 9112 form of a request-target.
+enum class TargetForm : std::uint8_t {
+    origin,     // "/path?query"
+    absolute,   // "http://host/path?query", sent to proxies
+    authority,  // "host:port", CONNECT only
+    asterisk,   // "*", OPTIONS only
+};
+
+// Target is a validated request-target. Its views point into the string passed to parse_target.
+struct Target {
+    TargetForm form = TargetForm::origin;
+    std::string_view scheme;
+    std::string_view authority;
+    std::string_view path;
+    std::string_view query;
+};
+
+// parse_target splits and validates the request target for method. It rejects control characters, spaces, user info,
+// invalid hosts, and forms that method does not allow.
+[[nodiscard]] std::expected<Target, Error> parse_target(std::string_view method, std::string_view target);
+
+// Component selects the decoding rules: in a query, '+' means a space.
+enum class Component : std::uint8_t { path, query };
+
+[[nodiscard]] bool needs_unescape(std::string_view text, Component component) noexcept;
+
+// unescape decodes %XX escapes, failing on a '%' not followed by two hex digits.
+[[nodiscard]] std::expected<std::string, Error> unescape(std::string_view text, Component component);
+
+// query_escape escapes text for a query key or value; spaces become '+'.
+[[nodiscard]] std::string query_escape(std::string_view text);
+
+// path_escape escapes text for one path segment; '/' is escaped, spaces become %20.
+[[nodiscard]] std::string path_escape(std::string_view text);
+
+}  // namespace ki::url

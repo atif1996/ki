@@ -20,6 +20,12 @@ many connections and requests a client may make. Do not expose ki to the interne
 This program serves the files in `web`, a page, and a report that takes a while to make, until it is told to stop:
 
 ```cpp
+#include <csignal>  // SIGINT and SIGTERM, which are macros: modules cannot export those
+#include <cstdio>   // stderr, likewise
+
+import std;
+import ki;
+
 ki::Router make_router(asio::thread_pool& pool) {
     ki::Router router;
     router.subtree("/", ki::serve_files("web", pool.get_executor()));
@@ -65,11 +71,11 @@ int serve(asio::ip::port_type port) {
   `co_await asio::post(pool, asio::use_awaitable)` instead: the handler then continues on the server's thread, not the
   pool's. The pool's queue has no limit. See [ADR 0004](docs/adr/0004-serving-connections.md).
 - **Databases are yours to choose.** ki has no database client, by [design](docs/PLAN.md#goals-and-non-goals). Link
-  the one you want. Calls that block, such as libpq's `PQexec`, go to the pool. A client built on standalone Asio, as ki
-  is, can be awaited from the handler. One built on Boost.Asio, such as Boost.MySQL, cannot, because its types differ;
-  use its blocking calls on the pool. Handlers run at the same time on different threads, so do not let two use one
-  database connection at once: give each its own, for example from a connection pool that is safe to use from several
-  threads.
+  the one you want. Calls that block, such as libpq's `PQexec`, go to the pool. A client built on standalone Asio, as
+  ki is, can be awaited from the handler, except with GCC 15. It must use the same version of Asio. One built on
+  Boost.Asio, such as Boost.MySQL, cannot, because its types differ; use its blocking calls on the pool. Handlers run
+  at the same time on different threads, so do not let two use one database connection at once: give each its own, for
+  example from a connection pool that is safe to use from several threads.
 - **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers and 30 s
   without a byte moving. `ki::ServerOptions` changes them, and `ki::body_limit(bytes)` changes the body's for a route.
 - **Hidden files are not served.** `serve_files` answers 404 for names that start with a dot, such as `.env` and
@@ -178,8 +184,7 @@ length or chunks say, and the application that the data is whole.
 
 `req.context()` works as Go's `context.Context`. Work is cancelled when the client leaves or stalls, a time limit
 passes or the server stops: what the handler awaits then fails with an error equal to
-`std::errc::operation_canceled`. Do not compare with `asio::error::operation_aborted`: ki's own operations fail with a
-different copy of it when ki is a Windows DLL. A handler that changes data must leave it consistent when it is cancelled.
+`std::errc::operation_canceled`. A handler that changes data must leave it consistent when it is cancelled.
 
 | Go | ki |
 |---|---|
@@ -195,7 +200,7 @@ Middleware often needs to hand a value to the code after it: an authenticated us
 resolved client address. ki attaches typed values to the request, the way Go code uses
 `context.WithValue`, except that the compiler checks the type.
 
-Declare a key once, usually in a header. The key's type is the value's type, and its name identifies it,
+Declare a key once, usually in a module. The key's type is the value's type, and its name identifies it,
 so prefix the name with your project to keep it apart from other libraries' keys:
 
 ```cpp
@@ -252,11 +257,18 @@ These examples are compiled and run as part of the test suite (`tests/integratio
 
 ## Requirements
 
-- A C++23 compiler: GCC 15+ or Clang 21+ on Linux; Apple Clang from Xcode 26.6 on macOS; MSVC 19.52
-  (Visual Studio 2026) on Windows
-  - With GCC 15, never combine `co_await` with `&&` or `||` in a loop's condition, as in
-    `while (more && co_await next())`: GCC runs the `co_await` even when `more` is false. An `if` is safe.
-- CMake 3.25+
+- A C++23 compiler that builds modules and `import std;`: Clang 21+ on Linux, Homebrew's LLVM on macOS, or MSVC 19.52
+  (Visual Studio 2026) on Windows. Apple Clang cannot, so an app built with Xcode cannot use ki.
+- GCC 15 is experimental. ki's tests pass with it, but its handling of modules has faults that can affect your code:
+  - **It can leave sockets open, without a warning.** A class with an Asio member, such as a socket or timer, must have
+    its destructor in the class body. In another file, GCC 15.2 does not destroy the member.
+  - It can crash on a constructor that sets Asio members in another file.
+  - Never combine `co_await` with `&&` or `||` in a loop's condition, as in `while (more && co_await next())`: GCC runs
+    the `co_await` even when `more` is false. An `if` is safe.
+  - It cannot compile a file that includes Asio's headers and imports ki.
+  - It cannot inline Asio with Ubuntu's overflow checks on, so ki compiles Asio apart, which costs a small request about
+    3% more instructions. `-DKI_GCC_INLINE_ASIO=ON` inlines it and turns those checks off for Asio's own code.
+- CMake 4.4 and Ninja
 - Conan 2 (primary) or vcpkg (manifest mode)
 
 ## Build and test with Conan
@@ -267,8 +279,21 @@ conan build . -s compiler.cppstd=23 -o "&:shared=True" --build=missing
 ```
 
 `conan build` configures, builds and runs the test suite. Development builds are shared to prove the
-library's exports and transitive linking; consumers get a static library by default. Add
-`-c user.project:werror=True` to treat warnings as errors, as CI does.
+library's exports and transitive linking; consumers get a static library by default. Windows supports only static, so
+leave out `shared` there. Add `-c user.project:werror=True` to treat warnings as errors, as CI does.
+
+On macOS, install Homebrew's LLVM and run this instead of the first line, because neither Conan nor CMake finds it:
+
+```sh
+llvm="$(brew --prefix llvm)"
+export CC="$llvm/bin/clang" CXX="$llvm/bin/clang++" LDFLAGS="-L$llvm/lib/c++ -Wl,-rpath,$llvm/lib/c++"
+conan profile detect
+cat >> "$(conan profile path default)" <<EOF
+[conf]
+tools.build:compiler_executables={"c": "$CC", "cpp": "$CXX"}
+tools.cmake.cmaketoolchain:extra_variables={"CMAKE_CXX_STDLIB_MODULES_JSON": "$(find "$llvm/" -name libc++.modules.json | head -1)"}
+EOF
+```
 
 To work with CMake directly after `conan install`, use the presets Conan generates:
 
@@ -288,6 +313,11 @@ cmake --build --preset vcpkg-release
 ctest --preset vcpkg-release
 ```
 
+On Windows, add `-DBUILD_SHARED_LIBS=OFF` to the first `cmake` command.
+
+On macOS, set `CC`, `CXX` and `LDFLAGS` as above, and add `-DCMAKE_CXX_STDLIB_MODULES_JSON=` with the path of LLVM's
+`libc++.modules.json`.
+
 ## Use ki from another project
 
 ```cmake
@@ -296,54 +326,51 @@ target_link_libraries(app PRIVATE ki::ki ki::log)     # the HTTP types, router a
 target_link_libraries(app_tests PRIVATE ki::test)     # the Recorder, for tests only
 ```
 
-ki requires C++23 and passes that requirement to every target that links it.
-
-## C++ modules
-
-Each library can also be imported as a module that re-exports its headers:
-
 ```cpp
-import ki;        // link ki::ki_module
-import ki.log;    // link ki::log_module
-import ki.test;   // link ki::test_module
+import std;
+import ki;        // the HTTP types, router and server, and the Asio names that handlers use
+import ki.log;    // structured logging
+import ki.test;   // the Recorder
 ```
 
-The build decides whether to make them. With `KI_MODULES=AUTO`, the default, CMake compiles a module that
-exports an Asio coroutine and a file that imports it, and builds ki's modules only if that works; otherwise it
-prints why and carries on with headers. `KI_MODULES=ON` makes a failed check an error, and `OFF` skips it.
-With Conan, pass `-c user.project:modules=ON`.
+Every module in a program must be compiled alike, `std` included, so your project needs these settings:
 
-Modules need CMake 3.28 or newer and the Ninja generator; Conan uses Makefiles unless you add
-`-c tools.cmake.cmaketoolchain:generator=Ninja`. A project that imports an installed ki needs CMake 3.29 or
-newer and `set(CMAKE_CXX_EXTENSIONS OFF)`: the module is compiled as standard C++23, and Clang rejects a module
-built with different language options from the file importing it. In December 2026 the check passes on Clang 19, 21
-and 23 (with `clang-scan-deps`), and fails on Apple Clang 21 and GCC 14, 15 and 16.2; MSVC is untested. Conan's
-generated CMake files do not describe modules, so the module targets come only from a plain CMake install or
-`add_subdirectory`. Macros such as `KI_VERSION_STRING` are never part of a module and still need
-`<ki/version.hpp>`.
+```cmake
+cmake_minimum_required(VERSION 4.4)
+set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "f35a9ac6-8463-4d38-8eec-5d6008153e7d")  # for CMake 4.4; before project()
+project(app LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_MODULE_STD ON)
+```
 
-A file that writes handlers still includes the Asio headers it uses, such as `<asio/awaitable.hpp>`. A module
-keeps only the parts of a header it names itself, and coroutine code instantiates Asio templates, and needs
-`std::coroutine_traits`, from the rest.
+- ki has no headers. For Asio, import `ki`, or `ki.asio` alone, which exports the parts of Asio that ki and its examples
+  use. If you need another, open an issue. A library that includes Asio's headers can be used in the same file, except
+  with GCC 15. Include it before the imports.
+- With Homebrew's LLVM, CMake needs `CMAKE_CXX_STDLIB_MODULES_JSON` in your project too, set as above.
+- With Clang 21, a file that uses `std::future` can fail with "cannot befriend target of using declaration". Add
+  `static_assert(sizeof(std::future<int>) > 0);` above the first use.
+- `ki::version_string` is the version of the module you compiled with, and `ki::version()` that of the linked library.
 
 ## Layout
 
-ki follows the [moderncpp template](https://github.com/atif1996/moderncpp): headers and sources sit together
-in a directory named after the package, and there is no `include/` or `src/` split. Installing puts the
-public headers under `<prefix>/include/ki/`.
+Module interfaces (`.ixx`) and their sources (`.cpp`) sit together in a directory named after the package.
 
-| Directory | Library | Include as |
+| Directory | Library | Module |
 |---|---|---|
-| `ki/` | `ki::ki`: the HTTP types, the router and the server | `<ki/router.hpp>`, or `<ki/ki.hpp>` for everything |
-| `ki/log/` | `ki::log`: structured logging | `<ki/log/log.hpp>` |
-| `ki/test/` | `ki::test`: the Recorder for testing handlers | `<ki/test/recorder.hpp>` |
+| `ki/` | `ki::ki`: the router and the server | `ki`, which also exports the next two |
+| `ki/http/` | `ki::http`: status, errors, headers and URLs | `ki.http` |
+| `ki/asio/` | `ki::asio`: Asio | `ki.asio` |
+| `ki/log/` | `ki::log`: structured logging | `ki.log` |
+| `ki/test/` | `ki::test`: the Recorder for testing handlers | `ki.test` |
 
 - Unit tests sit next to the code they test, as `*.test.cpp`.
 - `tests/conformance` holds the ported chi and Go router suites, and `tests/integration` the tests that use
   several libraries together.
 - `tests/fuzz` holds the fuzzers of what clients send, built with `-DKI_BUILD_FUZZERS=ON` and Clang.
 - `tests/consumer` is a separate project built against the installed package; `conan create` runs it.
-- `ki/detail/` holds private headers and sources, which are not installed.
+- `ki/detail/` holds private modules, which are not installed. Those that end in `.cppm` are partitions of `ki`.
 - `docs/requirements/` and `docs/process/hazards.toml` hold the requirements and hazards. Edit the TOML and run
   `make genreq`, which checks it and generates the Markdown next to it.
 
@@ -369,7 +396,7 @@ dependencies.
 ## Repository checks
 
 ```sh
-git ls-files '*.cpp' '*.cppm' '*.hpp' | xargs clang-format --dry-run --Werror   # CI pins clang-format 22.1.8
+git ls-files '*.cpp' '*.cppm' '*.ixx' | xargs clang-format --dry-run --Werror   # CI pins clang-format 22.1.8
 python3 scripts/ci_checks.py policy       # what library code may not use, such as throw
 python3 scripts/ci_checks.py versions     # CMakeLists.txt, vcpkg.json and the Conan recipe agree
 python3 scripts/ci_checks.py deps         # no forbidden dependencies

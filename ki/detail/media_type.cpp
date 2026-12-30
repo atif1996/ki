@@ -1,8 +1,7 @@
-#include <ki/detail/media_type.hpp>
+module ki.detail.media_type;
 
-#include <ki/detail/strings.hpp>
-
-#include <algorithm>
+import std;
+import ki.detail.strings;
 
 namespace ki::detail {
 namespace {

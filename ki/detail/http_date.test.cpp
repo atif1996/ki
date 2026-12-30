@@ -1,6 +1,7 @@
-#include <ki/detail/http_date.hpp>
-
 #include <catch2/catch_test_macros.hpp>
+
+import std;
+import ki.detail.http_date;
 
 using namespace std::chrono_literals;
 using ki::detail::http_date;

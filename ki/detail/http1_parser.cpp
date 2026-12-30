@@ -1,10 +1,11 @@
-#include <ki/detail/http1_parser.hpp>
+module;
 
-#include <ki/detail/strings.hpp>
-#include <ki/url.hpp>
+#include <llhttp.h>
 
-#include <algorithm>
-#include <utility>
+module ki.detail.http1_parser;
+
+import std;
+import ki.detail.strings;
 
 namespace ki::detail {
 namespace {

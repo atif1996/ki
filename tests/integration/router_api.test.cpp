@@ -1,14 +1,11 @@
 // T2.15, T2.22, T2.23
 
-#include "router_support.hpp"
-
-#include <ki/router.hpp>
-#include <ki/test/recorder.hpp>
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <string>
-#include <vector>
+import std;
+import ki;
+import ki.test;
+import ki.testing.router;
 
 using ki::Handler;
 using ki::Middleware;

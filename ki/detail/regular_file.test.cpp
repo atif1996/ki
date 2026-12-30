@@ -1,10 +1,8 @@
-#include <ki/detail/regular_file.hpp>
-
-#include "../../tests/support/temporary_folder.hpp"
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <string>
+import std;
+import ki.detail.regular_file;
+import ki.testing.folder;
 
 namespace {
 

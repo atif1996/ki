@@ -1,30 +1,21 @@
-#include <ki/files.hpp>
-
-#include <ki/detail/byte_range.hpp>
-#include <ki/detail/http_date.hpp>
-#include <ki/detail/regular_file.hpp>
-#include <ki/detail/run_on.hpp>
-#include <ki/detail/strings.hpp>
-#include <ki/detail/tree.hpp>
-#include <ki/redirect.hpp>
-#include <ki/request.hpp>
-#include <ki/response.hpp>
-#include <ki/url.hpp>
-
-#include <algorithm>
-#include <array>
-#include <chrono>
-#include <format>
-#include <memory>
-#include <optional>
-#include <span>
-#include <system_error>
-#include <utility>
-#include <vector>
+module;
 
 #if defined(_WIN32)
+#if !defined(NOMINMAX)
+#define NOMINMAX
+#endif
 #include <windows.h>
 #endif
+
+module ki;
+
+import std;
+import ki.detail.byte_range;
+import ki.detail.http_date;
+import ki.detail.regular_file;
+import ki.detail.run_on;
+import ki.detail.strings;
+import :detail.tree;
 
 namespace ki {
 namespace {

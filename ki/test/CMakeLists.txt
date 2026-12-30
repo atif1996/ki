@@ -1,5 +1,4 @@
 ki_add_library(test
+  MODULES recorder.ixx
   SOURCES recorder.cpp
-  HEADERS recorder.hpp
-  MODULE test.cppm
   PUBLIC_DEPS ki::ki)

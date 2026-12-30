@@ -1,18 +1,6 @@
-#include <ki/test/recorder.hpp>
+module ki.test;
 
-#include <ki/detail/strings.hpp>
-
-#include <asio/bind_cancellation_slot.hpp>
-#include <asio/cancellation_signal.hpp>
-#include <asio/co_spawn.hpp>
-#include <asio/io_context.hpp>
-#include <asio/steady_timer.hpp>
-#include <asio/this_coro.hpp>
-
-#include <algorithm>
-#include <iterator>
-#include <memory>
-#include <utility>
+import std;
 
 namespace ki::test {
 namespace {
@@ -23,7 +11,7 @@ public:
 
     asio::awaitable<std::expected<std::size_t, Error>> read(std::span<std::byte> buffer) override {
         const std::size_t n = std::min(buffer.size(), data_.size() - offset_);
-        std::ranges::transform(detail::sub(data_, offset_, n), buffer.begin(),
+        std::ranges::transform(std::span{data_}.subspan(offset_, n), buffer.begin(),
                                [](char c) { return static_cast<std::byte>(c); });
         offset_ += n;
         co_return n;

@@ -1,6 +1,6 @@
-#include <ki/body_limit.hpp>
+module ki;
 
-#include <utility>
+import std;
 
 namespace ki {
 

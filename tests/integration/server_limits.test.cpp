@@ -1,11 +1,14 @@
 // What a server refuses (plan T1.24, T5.6, T5.17 and T6.1). The parser's own tests hold the full set of cases.
 
-#include "server_support.hpp"
-
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+import std;
+import ki;
+import ki.testing.server;
+
 using namespace ki::testing;
+using namespace std::chrono_literals;
 using ki::Request;
 using ki::Response;
 using ki::Result;

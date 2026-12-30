@@ -1,11 +1,11 @@
 // T2.1, T2.2: chi's tree tests, run through the router.
 
-#include "router_support.hpp"
-
 #include <catch2/catch_test_macros.hpp>
 
-#include <string>
-#include <vector>
+import std;
+import ki;
+import ki.test;
+import ki.testing.router;
 
 using ki::testing::named;
 using ki::testing::serve;
