@@ -24,8 +24,8 @@ struct FileOptions {
     std::vector<std::filesystem::path> allow_hidden{};
 };
 
-// send_file replies with the file at path, or returns a 404 error if there is none. Like Go's http.ServeFile, it handles
-// conditional and range requests. If the file changes while it is sent, the connection is closed.
+// send_file replies with the file at path, or returns a 404 error if there is none. Like Go's http.ServeFile, it
+// handles conditional and range requests. If the file changes while it is sent, the connection is closed.
 //
 // executor runs the blocking reads. Use a thread pool's, not the server's.
 //
