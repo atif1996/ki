@@ -32,6 +32,7 @@ re-exports headers cannot be used beside them. Supporting both ways would double
 - ki and its users need CMake 4.4, Ninja and CMake's experimental support for `import std;`.
 - The Conan package installs ki's own CMake configuration, since the files Conan generates do not describe modules.
 - An application that needs a part of Asio that `ki.asio` does not export must ask for it.
-- With GCC, Asio's own calls to `memcpy` and `snprintf` go without glibc's overflow checks (`_FORTIFY_SOURCE`), which
-  Ubuntu turns on by default, because GCC crashes when a module exports them. ki's other code keeps the checks.
+- With GCC, Asio's own calls to C functions such as `memcpy`, `snprintf` and `recv` go without glibc's overflow checks
+  (`_FORTIFY_SOURCE`), which Ubuntu turns on by default, because GCC crashes when a module exports code that uses them.
+  ki's other code keeps the checks. Clang does not turn them on by default, for Asio or for ki.
 - GCC 15.2 does not destroy the Asio members of a class whose destructor is in another file, and gives no warning.

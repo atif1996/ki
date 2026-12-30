@@ -137,6 +137,8 @@ def check_consumers(args):
     prefix = work / "prefix"
     version = re.search(r"project\(ki\s+VERSION\s+(\S+)", (ROOT / "CMakeLists.txt").read_text()).group(1)
     common = ["-G", "Ninja", f"-DCMAKE_BUILD_TYPE={args.config}", f"-DBUILD_SHARED_LIBS={'ON' if args.shared else 'OFF'}"]
+    if std_modules := os.environ.get("KI_STD_MODULES"):
+        common.append(f"-DCMAKE_CXX_STDLIB_MODULES_JSON={std_modules}")
     build = ["--config", args.config]
 
     # T0.5: plain CMake install, then a find_package consumer with only CMAKE_PREFIX_PATH set.
