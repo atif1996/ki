@@ -277,14 +277,12 @@ ki::Router logged_router(const ki::log::Logger& logger) {
 // caller returns the user's address when every request comes through this many proxies, each adding the address it saw.
 // Use it only if nothing can reach ki, or a proxy after the first, in another way.
 std::string caller(const ki::Request& req, std::size_t proxies) {
-    std::vector<std::string> addresses;
-    for (const auto header : req.headers().get_all("X-Forwarded-For")) {
-        for (const auto part : std::views::split(header, ',')) {
-            std::string address{part.begin(), part.end()};
-            address.erase(0, address.find_first_not_of(' '));
-            addresses.push_back(std::move(address));
-        }
-    }
+    const auto trimmed = [](auto part) {
+        return part | std::views::drop_while([](char c) { return c == ' '; }) | std::ranges::to<std::string>();
+    };
+    const auto headers = req.headers().get_all("X-Forwarded-For");  // several are one list
+    const auto addresses = headers | std::views::join_with(',') | std::views::split(',') |
+                           std::views::transform(trimmed) | std::ranges::to<std::vector>();
     if (proxies == 0 || addresses.size() < proxies) {
         return req.peer().address().to_string();  // it did not come through all of them
     }

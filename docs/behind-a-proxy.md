@@ -4,7 +4,7 @@ Behind a load balancer or another proxy, the client that connects to ki is the p
 user's address for each setup, and how to recognize a wrong one.
 
 ki has no setting for trusted proxies yet ([#36](https://github.com/atif1996/ki/issues/36)). Until then, the function
-below reads the header.
+below, which you copy into your application, reads the header.
 
 ## Which setup do you have?
 
@@ -23,14 +23,12 @@ address,** so do not use it for limits, allow lists or audit logs.
 // caller returns the user's address when every request comes through this many proxies, each adding the address it saw.
 // Use it only if nothing can reach ki, or a proxy after the first, in another way.
 std::string caller(const ki::Request& req, std::size_t proxies) {
-    std::vector<std::string> addresses;
-    for (const auto header : req.headers().get_all("X-Forwarded-For")) {
-        for (const auto part : std::views::split(header, ',')) {
-            std::string address{part.begin(), part.end()};
-            address.erase(0, address.find_first_not_of(' '));
-            addresses.push_back(std::move(address));
-        }
-    }
+    const auto trimmed = [](auto part) {
+        return part | std::views::drop_while([](char c) { return c == ' '; }) | std::ranges::to<std::string>();
+    };
+    const auto headers = req.headers().get_all("X-Forwarded-For");  // several are one list
+    const auto addresses = headers | std::views::join_with(',') | std::views::split(',') |
+                           std::views::transform(trimmed) | std::ranges::to<std::vector>();
     if (proxies == 0 || addresses.size() < proxies) {
         return req.peer().address().to_string();  // it did not come through all of them
     }
@@ -40,16 +38,64 @@ std::string caller(const ki::Request& req, std::size_t proxies) {
 
 ## What ki receives
 
-Each proxy adds the address that connected to it at the end of `X-Forwarded-For`. The last proxy's own address is in no
-header; it is `req.peer()`. Here the user is `203.0.113.7`, CloudFront `198.51.100.9` and the load balancer `10.0.1.23`:
+A proxy opens its own connection to the next server, so the next server no longer sees who connected to the proxy. To
+pass that on, the proxy writes the address **it** saw at the end of `X-Forwarded-For`.
 
-| Request | `X-Forwarded-For` at ki | Result |
-|---|---|---|
-| Through the load balancer | `203.0.113.7` | `caller(req, 1)` is `203.0.113.7` |
-| Through CloudFront and the load balancer | `203.0.113.7, 198.51.100.9` | `caller(req, 2)` is `203.0.113.7` |
-| Through the load balancer, and the user sent `X-Forwarded-For: 1.2.3.4` | `1.2.3.4, 203.0.113.7` | `caller(req, 1)` is `203.0.113.7` |
+The examples use these addresses:
 
-Never take the first address: in the last request, it is forged.
+| Who | Address |
+|---|---|
+| The user | `203.0.113.7` |
+| CloudFront | `198.51.100.9` |
+| The load balancer | `10.0.1.23` |
+
+### Through a load balancer
+
+```
+user  ──►  load balancer  ──►  ki
+```
+
+1. The user connects to the load balancer, without the header.
+2. The load balancer saw the user, so it adds the user's address.
+
+```
+X-Forwarded-For: 203.0.113.7
+                 └─ added by the load balancer: the user
+```
+
+One proxy, so take the last address: `caller(req, 1)` is `203.0.113.7`. `req.peer()` is `10.0.1.23`, the load balancer,
+because that is who connected to ki.
+
+### Through CloudFront and a load balancer
+
+```
+user  ──►  CloudFront  ──►  load balancer  ──►  ki
+```
+
+1. CloudFront saw the user, so it adds the user's address.
+2. The load balancer saw CloudFront, so it adds CloudFront's address after it.
+
+```
+X-Forwarded-For: 203.0.113.7, 198.51.100.9
+                 │            └─ added by the load balancer: CloudFront
+                 └─ added by CloudFront: the user
+```
+
+Two proxies, so take the second address from the end: `caller(req, 2)` is `203.0.113.7`.
+
+### When the user forges the header
+
+The user sends `X-Forwarded-For: 1.2.3.4` to the load balancer, to look like someone else. The load balancer keeps it
+and adds the address it saw after it:
+
+```
+X-Forwarded-For: 1.2.3.4, 203.0.113.7
+                 │        └─ added by the load balancer: the user
+                 └─ sent by the user: forged
+```
+
+`caller(req, 1)` is still `203.0.113.7`. This is why it counts from the end: your proxies wrote the last addresses, and
+anyone could have written the ones before them. **Never take the first address.**
 
 ## Setting up the proxy
 
