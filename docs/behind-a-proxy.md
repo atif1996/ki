@@ -197,6 +197,15 @@ is what each provider adds to `X-Forwarded-For`:
 | Google Cloud external Application Load Balancer, with or without Cloud CDN | [**2**: the user's, then its own](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header) | Its public address, and [the ranges it connects from](https://docs.cloud.google.com/load-balancing/docs/firewall-rules) | |
 | Akamai | Check yours: its documentation does not say exactly | The list from Site Shield | |
 
+Each of these can be fetched when you deploy, as for [AWS](#when-requests-come-by-different-routes):
+
+| Provider | Where to get its addresses | Login |
+|---|---|---|
+| Cloudflare | `GET https://api.cloudflare.com/client/v4/ips`: `ipv4_cidrs` and `ipv6_cidrs` in `result` | No |
+| Fastly | `GET https://api.fastly.com/public-ip-list`: `addresses` and `ipv6_addresses` | No |
+| Azure Front Door | The [Service Tag Discovery API](https://learn.microsoft.com/en-us/azure/virtual-network/service-tags-overview), or `az network list-service-tags`: the tag `AzureFrontDoor.Backend`. The same page has a JSON file to download without a login | Yes |
+| Google Cloud | `IPAddress` of the load balancer's [forwarding rule](https://docs.cloud.google.com/compute/docs/reference/rest/v1/globalForwardingRules/get). The ranges it connects from are [in its documentation](https://docs.cloud.google.com/load-balancing/docs/firewall-rules); for a regional load balancer, they are your proxy-only subnet | Yes |
+
 `.proxies` is the sum of what your proxies add, which is usually their number. For Cloudflare and an AWS load balancer
 it is 2.
 
