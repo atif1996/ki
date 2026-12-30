@@ -7,8 +7,8 @@ or test cases from the projects below, whose notices are reproduced here as thei
 
 https://github.com/go-chi/chi
 
-- `ki/detail/tree.hpp`, `ki/detail/tree.cpp`: the routing tree, a port of chi's `tree.go`
-- `ki/router.hpp`, `ki/router.cpp`, `ki/route_context.hpp`: chi's `Mux` and `Context`
+- `ki/detail/tree.cppm`, `ki/detail/tree.cpp`: the routing tree, a port of chi's `tree.go`
+- `ki/router.ixx`, `ki/router.cpp`, `ki/route_context.ixx`: chi's `Mux` and `Context`
 - `tests/conformance/chi_mux.test.cpp`, `tests/conformance/chi_tree.test.cpp`: chi's tests
 
 ```
@@ -66,11 +66,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 https://go.dev
 
 - `ki/redirect.cpp`: `path.Clean` and `http.Redirect`
-- `ki/strip_prefix.hpp`: `http.StripPrefix`
-- `ki/query.hpp`, `ki/query.test.cpp`: `url.ParseQuery` and `url.Values.Encode`
+- `ki/strip_prefix.ixx`: `http.StripPrefix`
+- `ki/query.ixx`, `ki/query.test.cpp`: `url.ParseQuery` and `url.Values.Encode`
 - `ki/request.cpp`: `mime.ParseMediaType` and `Request.ParseForm`
-- `ki/url.test.cpp`: `url.ParseRequestURI` cases
-- `ki/log/log.hpp`, `ki/log/log.cpp`: `log/slog` and its text format
+- `ki/http/url.test.cpp`: `url.ParseRequestURI` cases
+- `ki/log/log.ixx`, `ki/log/log.cpp`: `log/slog` and its text format
 - `tests/conformance/go_servemux.test.cpp`: `net/http` `ServeMux` behaviour
 
 ```

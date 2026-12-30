@@ -282,6 +282,19 @@ conan build . -s compiler.cppstd=23 -o "&:shared=True" --build=missing
 library's exports and transitive linking; consumers get a static library by default. Windows supports only static, so
 leave out `shared` there. Add `-c user.project:werror=True` to treat warnings as errors, as CI does.
 
+On macOS, install Homebrew's LLVM and run this instead of the first line, because neither Conan nor CMake finds it:
+
+```sh
+llvm="$(brew --prefix llvm)"
+export CC="$llvm/bin/clang" CXX="$llvm/bin/clang++" LDFLAGS="-L$llvm/lib/c++ -Wl,-rpath,$llvm/lib/c++"
+conan profile detect
+cat >> "$(conan profile path default)" <<EOF
+[conf]
+tools.build:compiler_executables={"c": "$CC", "cpp": "$CXX"}
+tools.cmake.cmaketoolchain:extra_variables={"CMAKE_CXX_STDLIB_MODULES_JSON": "$(find "$llvm/" -name libc++.modules.json | head -1)"}
+EOF
+```
+
 To work with CMake directly after `conan install`, use the presets Conan generates:
 
 ```sh
@@ -299,6 +312,11 @@ cmake --preset vcpkg-release
 cmake --build --preset vcpkg-release
 ctest --preset vcpkg-release
 ```
+
+On Windows, add `-DBUILD_SHARED_LIBS=OFF` to the first `cmake` command.
+
+On macOS, set `CC`, `CXX` and `LDFLAGS` as above, and add `-DCMAKE_CXX_STDLIB_MODULES_JSON=` with the path of LLVM's
+`libc++.modules.json`.
 
 ## Use ki from another project
 
@@ -330,6 +348,7 @@ set(CMAKE_CXX_MODULE_STD ON)
 - ki has no headers. For Asio, import `ki`, or `ki.asio` alone, which exports the parts of Asio that ki and its examples
   use. If you need another, open an issue. A library that includes Asio's headers can be used in the same file, except
   with GCC 15. Include it before the imports.
+- With Homebrew's LLVM, CMake needs `CMAKE_CXX_STDLIB_MODULES_JSON` in your project too, set as above.
 - With Clang 21, a file that uses `std::future` can fail with "cannot befriend target of using declaration". Add
   `static_assert(sizeof(std::future<int>) > 0);` above the first use.
 - `ki::version_string` is the version of the module you compiled with, and `ki::version()` that of the linked library.
