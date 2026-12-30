@@ -1,6 +1,8 @@
-# Checks each pull request against how the repository works (tools/pr_check.py).
-# It reruns on each review: deleting a requirement passes only once an owner
-# from .github/CODEOWNERS approves the PR's latest commit.
+# Checks each pull request against how the repository works (tools/pr_check.py),
+# and that the requirements and hazards are valid and their Markdown is up to
+# date (tools/requirements.py; make genreq fixes it).
+# It reruns on each review: changing a released requirement passes
+# only once an owner from .github/CODEOWNERS approves the PR's latest commit.
 name: process
 
 on:
@@ -24,6 +26,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - run: python tools/requirements.py --check
       - env:
           GH_TOKEN: ${{ github.token }}
           # github.base_ref is empty on review events; the event's PR has it.

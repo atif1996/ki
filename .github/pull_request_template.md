@@ -27,13 +27,19 @@
 
 - [ ] No behavior change (refactor, build, docs or tooling only)
 
-<!-- If this PR changes an existing requirement, say what that affects:
+<!-- If this PR changes or deletes an existing requirement, say what that affects:
 Impact: the tests, issues, other requirements and products it touches. -->
+
+<!-- A requirement in a full release is withdrawn, never deleted. To change its wording, a
+one-off exception that an owner approves, such as a typo, name it and the reason:
+Released requirement exception: REQ-XXX-NNN, the reason. -->
 
 ## Definition of done
 
 - [ ] Every behavior change has a requirement, in this PR or already merged
-- [ ] Every requirement has a `Verification:` method, and tests are tagged with the IDs they verify
+- [ ] Review by a person or agent
+- [ ] Requirements and hazards are changed in the TOML, and `make genreq` has been run
+- [ ] Every requirement has a `verification` method, and tests are tagged with the IDs they verify
 - [ ] A manual test procedure is written or updated in `docs/verification/`, if one is needed
 - [ ] Hazards or the risk register are updated if this could cause or change a hazard
 - [ ] An ADR is written or updated if this makes or changes a decision

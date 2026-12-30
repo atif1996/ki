@@ -4,18 +4,25 @@
 
 - Every test tag [REQ-AREA-NNN] whose area is defined here names a requirement
   defined (or reserved) in docs/requirements/.
-- Every requirement has a **Verification:** method.
+- Every requirement has a verification method, and requirement files have
+  ASCII names.
 - The pull request description (read from GITHUB_EVENT_PATH in CI) names a
-  requirement ID, or ticks "No behavior change".
-- If the pull request changes an existing requirement, its description has an
-  "Impact:" line saying what that affects (outside the template's comments).
-- A requirement that is no longer wanted gets a **Withdrawn:** line, and its ID
-  stays. Deleting one is a warning, and in CI the check fails until an owner
-  of each file it was deleted from (in the base branch's CODEOWNERS) approves
-  the PR at its latest commit, or unless that owner opened the PR. The process
-  workflow reruns the check on each review.
+  requirement ID, or ticks "No behavior change" or "No requirement added,
+  changed or implemented", whichever the repo's template has.
+- If the pull request changes or deletes an existing requirement, its
+  description has an "Impact:" line saying what that affects (outside the
+  template's comments).
+- A requirement is released once a full release's tag (vX.Y.Z, not a candidate)
+  contains it. Until then it can be edited or deleted. After that it is
+  withdrawn, and its ID and title stay; its text may go. Deleting it always
+  fails. Changing its title or text in another way, or making it no longer
+  withdrawn, is a warning. In CI the check fails unless the description has
+  the line "Released requirement exception: <IDs>, <reason>", and an owner of
+  the file it is in (in the base branch's CODEOWNERS) opened the PR or approves
+  it at its latest commit. The process workflow reruns the check on each review
+  and each edit of the description.
 - The pull request title follows Conventional Commits ("feat: ...",
-  "fix(router): ...", "feat!: ..."). PRs are squash-merged, so the title becomes
+  "fix(parser): ...", "feat!: ..."). PRs are squash-merged, so the title becomes
   the commit on main, and the release notes are generated from those commits.
 
 Exits 1 if any check fails. Needs Python 3.11 or later, and git; in CI, gh.
@@ -28,6 +35,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+import requirements  # next to this file: reads the TOML or the Markdown
 
 REQ = r"REQ-[A-Z]+-\d{3}"
 SOURCES = {".cpp", ".cppm", ".ixx", ".h", ".hpp", ".py", ".ts", ".tsx"}
@@ -48,20 +57,60 @@ def git(*args):
     return result.stdout if result.returncode == 0 else None
 
 
-def entries(text):
-    """Requirement ID -> its entry."""
-    found = {}
-    for block in re.split(r"(?m)^(?=#{1,3} )", text):
-        match = re.match(rf"### ({REQ})\b", block)
-        if match:
-            found[match[1]] = block.strip()
+def altered(old, new):
+    """Whether an entry differs from old in what a release fixes: its title
+    and text, and that it is withdrawn. Withdrawing it may remove the text."""
+    return ("withdrawn" in old and "withdrawn" not in new) or (
+        not requirements.same(old, new, ["title"])) or (
+        not requirements.same(old, new, ["requirement"])
+        and not ("withdrawn" in new and "requirement" not in new))
+
+
+def read(text, name, messages):
+    """Each requirement in a file's text, as (ID, entry), or None and a
+    message."""
+    try:
+        return requirements.every(text or "", name)
+    except ValueError as error:
+        messages.append(f"{name} cannot be read: {error}")
+        return None
+
+
+def exceptions(body):
+    """The released requirements that a PR description says it changes,
+    on lines that also give a reason. The <reason> placeholder is not one, and
+    a line in a comment, such as the PR template's, states nothing."""
+    found = set()
+    body = re.sub(r"(?s)<!--.*?-->", "", body)
+    for line in re.findall(r"(?im)^[ \t]*Released requirement exception:(.*)$",
+                           body):
+        if re.search(r"[^\W\d_]{2}", re.sub(rf"{REQ}|<[^>]*>", "", line)):
+            found |= set(re.findall(REQ, line))
     return found
 
 
-def requirement_file(name):
-    """README.md holds the format's example entry; ._* are macOS metadata."""
-    return name.endswith(".md") and not name.startswith("._") \
-        and name != "README.md"
+def requirement_files(ref):
+    """The requirement files at a commit, tag or branch."""
+    listed = git("ls-tree", "--name-only", f"{ref}:docs/requirements")
+    return {f"docs/requirements/{name}" for name
+            in requirements.sources((listed or "").splitlines())}
+
+
+def released(messages):
+    """Requirement ID -> the first full release that contains it, and its entry
+    in the last one that does; and what the last release holds, as (file, ID,
+    entry). Read from the tags in this clone: CI fetches them all, a developer
+    runs git fetch --tags."""
+    found, last = {}, []
+    tags = [t for t in (git("tag", "--list", "v*") or "").splitlines()
+            if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
+    for tag in sorted(tags, key=lambda t: [int(n) for n in t[1:].split(".")]):
+        last = [(name, ident, entry) for name in sorted(requirement_files(tag))
+                for ident, entry in read(git("show", f"{tag}:{name}"),
+                                         f"{tag}:{name}", messages) or ()]
+        for _, ident, entry in last:
+            found[ident] = (found.get(ident, (tag,))[0], entry)
+    return found, last
 
 
 def covers(pattern, path):
@@ -136,28 +185,37 @@ def main():
     parser.add_argument("--base", help="the branch the PR merges into")
     args = parser.parse_args()
     errors = []
-    files = [p for p in sorted(Path("docs/requirements").glob("*.md"))
-             if requirement_file(p.name)]
+    files = requirements.sources(sorted(Path("docs/requirements").glob("*")))
     reqs, reserved = {}, set()
     for path in files:
-        text = path.read_text(encoding="utf-8", errors="replace")
-        reqs.update({i: (path, b) for i, b in entries(text).items()})
-        reserved |= set(re.findall(rf"(?m)^\|\s*({REQ})\s*\|", text))
+        if not path.name.isascii():
+            errors.append(f"{path}: name requirement files in ASCII, without "
+                          f"accents")
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        found = read(text, path.as_posix(), errors)
+        if found is None:
+            continue
+        errors += [f"{ident} is defined twice in {path.as_posix()}"
+                   for ident in requirements.repeated(text, path)]
+        errors += [f"{ident} is defined in both {reqs[ident][0].as_posix()} and "
+                   f"{path.as_posix()}" for ident in dict(found)
+                   if ident in reqs]
+        reqs.update({i: (path, entry) for i, entry in found})
+        reserved |= requirements.reservations(text, path).keys()
     areas = {i.rsplit("-", 1)[0] for i in reqs}
 
-    for ident, (path, block) in sorted(reqs.items()):
-        # A field's value is on its own line, as the process tools read it.
-        if re.search(r"\*\*Withdrawn:\*\*[ \t]*\S", block):
+    for ident, (path, entry) in sorted(reqs.items()):
+        if "withdrawn" in entry:
             continue
-        found = re.search(r"(?i)\*\*Verification:\*\*[ \t]*([a-z]+)", block)
-        if not found or found[1].lower() not in METHODS:
-            errors.append(f"{ident} ({path}) needs a **Verification:** method: "
+        method = re.match(r"[a-z]*", entry.get("verification", "").lower())[0]
+        if method not in METHODS:
+            errors.append(f"{ident} ({path}) needs a verification method: "
                           f"test, benchmark, manual, inspection, analysis or "
                           f"allocated")
-        elif found[1].lower() == "allocated" and not re.search(
-                rf"\*\*Allocated to:\*\*[^\n]*{REQ}", block):
-            errors.append(f"{ident} ({path}) is verified as allocated but has "
-                          f"no **Allocated to:** requirements")
+        elif method == "allocated" and not re.search(
+                REQ, entry.get("allocated_to", "")):
+            errors.append(f"{ident} ({path}) is verified as allocated but is "
+                          f"allocated to no requirement")
 
     for source in Path(".").rglob("*"):
         if source.suffix not in SOURCES or source.name.startswith("._") \
@@ -187,54 +245,91 @@ def main():
             if undo:  # GitHub's Revert button
                 errors.append(f"rename it 'revert: {undo[1]}'")
         if not re.search(REQ, body) and not re.search(
-                r"(?i)\[x\]\s*no behaviou?r change", body):
+                r"(?i)\[x\]\s*no (behaviou?r change|requirement added)",
+                body):
             errors.append("the PR description names no requirement ID and "
-                          "does not tick 'No behavior change'")
+                          "does not tick its 'No ...' box")
 
     warnings = []
     if args.base:
-        changed, deleted, deleted_from = [], [], {}  # file -> its IDs
-        listed = git("ls-tree", "--name-only", f"{args.base}:docs/requirements")
-        base_files = {f"docs/requirements/{name}"
-                      for name in (listed or "").splitlines()
-                      if requirement_file(name)}
-        for name in sorted(base_files | {p.as_posix() for p in files}):
-            old = git("show", f"{args.base}:{name}")
-            for ident, block in entries(old or "").items():
-                now = reqs.get(ident)
-                if now is None:
-                    deleted.append(ident)
-                    deleted_from.setdefault(name, []).append(ident)
-                elif now[1].split() != block.split():
-                    changed.append(ident)
-        if changed and event and not re.search(r"(?im)^\s*Impact:\s*\S", body):
-            errors.append(f"the PR changes {', '.join(changed)}: add an "
+        changed, deleted = {}, {}  # IDs, in order
+        held = {}  # file -> released IDs that the PR changes in it
+        stated = {}  # released ID -> the warning about it
+        dropped = {}  # deleted, and never released
+        fixed, last = released(warnings)
+        base, unread = [], []  # each (file, ID, entry): an ID may be repeated
+        for name in sorted(requirement_files(args.base)):
+            found = read(git("show", f"{args.base}:{name}"),
+                         f"{args.base}:{name}", warnings)
+            if found is None:
+                unread.append(name)
+            base += [(name, ident, entry) for ident, entry in found or ()]
+        if unread:  # this PR may repair it: compare with the last release
+            known = {ident for _, ident, _ in base}
+            base += [entry for entry in last if entry[1] not in known]
+            warnings.append(f"the PR is compared with the last release in place "
+                            f"of {', '.join(unread)}: a person must check that it "
+                            f"keeps what was withdrawn or added there since")
+        for name, ident, before in base:
+            now = reqs.get(ident)
+            if now is None and ident not in fixed:
+                dropped[ident] = True
+            elif now is None:
+                deleted[ident] = True
+            elif not requirements.same(before, now[1]):
+                changed[ident] = True
+                # Restoring the released text is not a change to it.
+                if ident in fixed and altered(before, now[1]) and (
+                        altered(fixed[ident][1], now[1])
+                        or "withdrawn" in before
+                        and "withdrawn" not in now[1]):
+                    held.setdefault(name, set()).add(ident)
+                    stated[ident] = (
+                        f"the PR changes {ident}, released in "
+                        f"{fixed[ident][0]}: withdraw it and add a new "
+                        f"requirement with a new ID")
+        warnings += stated.values()
+        touched = [*changed, *dropped, *deleted]
+        if touched and event and not re.search(r"(?im)^\s*Impact:\s*\S", body):
+            errors.append(f"the PR changes or deletes "
+                          f"{', '.join(touched)}: add an "
                           f"'Impact:' line saying what that affects")
         for ident in changed:
             print(f"changed requirement: {ident}")
-        if deleted:
+        for ident in dropped:
+            print(f"deleted requirement, never released: {ident}")
+        if deleted:  # no exception: its ID could then be used again
             names = ", ".join(sorted(deleted))
-            warnings.append(f"the PR deletes {names}: keep each entry and add "
-                            f"a **Withdrawn:** line with the reason")
-            # Each file a requirement was deleted from needs one of its own
-            # owners, as GitHub's code-owner review would.
-            for name, ids in sorted(deleted_from.items()) if pr else ():
-                allowed = owners(args.base, name)
-                approved = owner_approved(pr, allowed) if allowed else False
-                these = ", ".join(sorted(ids))
-                if not allowed:
-                    errors.append(f"{these} are deleted from {name}, and "
-                                  f"CODEOWNERS on the base branch names no "
-                                  f"owner for it to approve that")
-                elif approved is None:
-                    errors.append(f"the PR's reviews could not be read (gh), "
-                                  f"so an approval of deleting {these} from "
-                                  f"{name} cannot be checked: rerun the check")
-                elif not approved:
-                    errors.append(f"deleting {these} needs an approving "
-                                  f"review from an owner of {name} "
-                                  f"({', '.join(sorted(allowed))}) on the "
-                                  f"latest commit")
+            errors.append(f"the PR deletes {names}, already released: a "
+                          f"released requirement is only withdrawn. Restore "
+                          f"each entry and add the reason, as withdrawn = "
+                          f"\"...\" in the TOML, or a **Withdrawn:** line "
+                          f"if the repo has only Markdown")
+        unstated = {i for ids in held.values() for i in ids} - exceptions(body)
+        if unstated and pr:
+            errors.append(f"changing a released requirement needs "
+                          f"a line in the PR description: 'Released "
+                          f"requirement exception: "
+                          f"{', '.join(sorted(unstated))}, <reason>'")
+        # Each file a released requirement was changed in needs one of its own
+        # owners, as GitHub's code-owner review would.
+        for name, ids in sorted(held.items()) if pr else ():
+            allowed = owners(args.base, name)
+            approved = owner_approved(pr, allowed) if allowed else False
+            what = f"changing {', '.join(sorted(ids))}"
+            if not allowed:
+                errors.append(f"{what} needs an owner's approval, and "
+                              f"CODEOWNERS on the base branch names no "
+                              f"owner for {name}")
+            elif approved is None:
+                errors.append(f"the PR's reviews could not be read (gh), "
+                              f"so an approval of {what} in {name} cannot be "
+                              f"checked: rerun the check")
+            elif not approved:
+                errors.append(f"{what} needs an approving review from an "
+                              f"owner of {name} "
+                              f"({', '.join(sorted(allowed))}) on the "
+                              f"latest commit")
 
     for warning in warnings:
         print(f"::warning::{warning}" if event else f"warning: {warning}")
