@@ -8,6 +8,9 @@ import std;
 import :detail.tree;
 import ki.detail.strings;
 
+// The routing tree is a port of chi's tree.go (itself based on armon/go-radix): the same node types,
+// insertion splits and matching order, so chi's tree tests apply unchanged. Patterns are validated before
+// insertion, so insertion itself cannot fail and a rejected pattern leaves the tree untouched.
 namespace ki::detail {
 namespace {
 
@@ -419,6 +422,9 @@ bool find_pattern_in(const Node& node, std::string_view pattern) {
 
 }  // namespace
 
+// Paths and patterns are matched in a routing form: percent-escapes are decoded, as Go's ServeMux does per
+// segment, and then the characters that structure a route ('%', '/', '{', '}', '*') are re-escaped so a
+// decoded "%2F" never splits a segment and a decoded "%7B" never starts a parameter.
 std::string routing_path(std::string_view raw_path) {
     std::string out;
     out.reserve(raw_path.size());

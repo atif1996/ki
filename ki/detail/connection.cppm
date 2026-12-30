@@ -21,9 +21,7 @@ struct Listener {
     asio::steady_timer retry;
 };
 
-// ServerState is shared by a server's handles, listeners and connections. It refers to the last two weakly: they
-// belong to coroutines on the application's executor, which may be gone before the last handle. mutex guards what
-// is below it.
+// ServerState is shared by a server's handles, listeners and connections. mutex guards what is below it.
 struct ServerState {
     Handler handler{};
     ServerOptions options{};
@@ -33,6 +31,7 @@ struct ServerState {
 
     std::mutex mutex{};
     std::uint64_t next_id = 0;
+    // Weak, because the application's executor owns these and may be gone before the last handle.
     std::map<std::uint64_t, std::weak_ptr<Connection>> connections{};
     std::vector<std::weak_ptr<Listener>> listeners{};
 
@@ -47,9 +46,6 @@ struct ServerState {
 };
 
 // Connection serves the requests of one client in turn. Everything in it runs on the socket's strand.
-//
-// One read of the socket is outstanding at most, and it is not tied to who waits for it: while a handler works on
-// a request that has fully arrived, the same read notices the client leaving or takes in the next request.
 class Connection : public std::enable_shared_from_this<Connection> {
 public:
     // Defined here because GCC 15 crashes on a constructor that sets Asio members in another file. Inline because
@@ -99,8 +95,8 @@ private:
     void start_read();
     // more_input waits until there is input to parse, reporting the end of the connection as an error.
     asio::awaitable<Result> more_input();
-    // more_body is more_input for a reader of the body. It also ends when a response that starts meanwhile has parsed
-    // what arrived, after which the read outstanding may be one for the next request.
+    // more_body is more_input for a reader of the body. It also ends when a response starts and has parsed what
+    // arrived.
     asio::awaitable<Result> more_body();
     asio::awaitable<Result> wait_for_input(bool for_body);
     // parse_body parses what has arrived of the current request's body.

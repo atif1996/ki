@@ -11,9 +11,6 @@ class RE2;
 }
 }
 
-// The routing tree is a port of chi's tree.go (itself based on armon/go-radix): the same node types,
-// insertion splits and matching order, so chi's tree tests apply unchanged. Patterns are validated before
-// insertion, so insertion itself cannot fail and a rejected pattern leaves the tree untouched.
 namespace ki::detail {
 
 struct RouterState;
@@ -50,16 +47,15 @@ struct Node {
 
 using NodeRef = std::optional<std::reference_wrapper<const Node>>;
 
-// Methods selects which endpoint keys an insertion sets: one method, or every method in names plus
-// any_method; stub also sets the mount stub.
+// Methods is the endpoint keys an insertion sets. all adds any_method, and stub the mount stub.
 struct Methods {
     std::vector<std::string> names{};
     bool all = false;
     bool stub = false;
 };
 
-// FindState accumulates what a lookup learns: parameter keys and values (views into the searched path),
-// and on a method mismatch the methods the path does allow.
+// FindState is what a lookup found: the parameters, and the methods allowed if the method did not match. values point
+// into the searched path.
 struct FindState {
     std::vector<std::string> keys{};
     std::vector<std::string_view> values{};
@@ -67,23 +63,19 @@ struct FindState {
     bool method_not_allowed = false;
 };
 
-// Paths and patterns are matched in a routing form: percent-escapes are decoded, as Go's ServeMux does per
-// segment, and then the characters that structure a route ('%', '/', '{', '}', '*') are re-escaped so a
-// decoded "%2F" never splits a segment and a decoded "%7B" never starts a parameter.
-
-// routing_path converts a raw request path to routing form.
+// routing_path converts a raw request path to routing form: decoded, except for escapes of '%', '/', '{', '}' and '*'.
 [[nodiscard]] std::string routing_path(std::string_view raw_path);
 
 // routing_pattern converts a validated pattern to routing form; "{name...}" becomes "*".
 [[nodiscard]] std::string routing_pattern(std::string_view pattern);
 
-// pattern_shape is a routing pattern with parameter names removed, so patterns that differ only in their
-// parameter names compare equal.
+// pattern_shape is a routing pattern without its parameter names.
 [[nodiscard]] std::string pattern_shape(std::string_view routing_pattern);
 
 // decode_value turns a value captured from a routing-form path back into the text it stands for.
 [[nodiscard]] std::string decode_value(std::string_view value);
 
+// Tree finds the endpoint for a method and path. Patterns must pass parse before insert.
 class Tree {
 public:
     // parse checks a pattern's braces, wildcard position, regexes and parameter names, and returns the

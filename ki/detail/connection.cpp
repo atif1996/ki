@@ -429,6 +429,8 @@ asio::awaitable<void> Connection::close() {
     (void)socket_.close(ignored);
 }
 
+// The one outstanding read is not tied to who waits for it: while a handler works on a request that has fully arrived,
+// the same read notices the client leaving or takes in the next request.
 void Connection::start_read() {
     if (reading_ || read_error_ || !input_.empty()) {
         return;
