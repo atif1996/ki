@@ -129,10 +129,11 @@ If you do not need the direct route, close it, and use `.proxies = 2`. If you do
 the end and stops at the first address that is not one of them, which is right for each of these requests:
 
 ```cpp
-std::vector<std::string> ranges = cloudfront_ranges();  // from your configuration
-ranges.insert(ranges.end(), {"10.0.1.0/24", "10.0.2.0/24"});  // the load balancer's subnets
-ki::Server server{router, {.client_address = ki::TrustedProxies{std::move(ranges)}}};
+// CloudFront's ranges and the load balancer's subnets, from your configuration.
+ki::Server server{router, {.client_address = ki::TrustedProxies{ranges_from_env()}}};
 ```
+
+[Passing the ranges to ki](#passing-the-ranges-to-ki) has `ranges_from_env`, and a script that sets what it reads.
 
 The AWS CLI, any AWS SDK and Terraform can get both lists:
 
@@ -141,8 +142,6 @@ The AWS CLI, any AWS SDK and Terraform can get both lists:
 | CloudFront's | `aws ec2 get-managed-prefix-list-entries --prefix-list-id pl-...` | `DescribeManagedPrefixLists` finds the ID of `com.amazonaws.global.cloudfront.origin-facing`, and of `com.amazonaws.global.ipv6.cloudfront.origin-facing` if you use IPv6. `GetManagedPrefixListEntries` returns the ranges, at most 100 a page |
 | The load balancer's subnets | `aws ec2 describe-subnets --subnet-ids subnet-...` | `DescribeLoadBalancers` lists the subnets. `DescribeSubnets` returns their ranges |
 
-- Get them when you deploy, and pass them to the application as configuration. Then it needs no AWS permissions, and
-  starts even if AWS's API does not answer.
 - ki reads the list when the server is made. CloudFront's ranges change, so deploy or restart from time to time. If one
   is missing, its users have an address of CloudFront as `client`, and ki does not warn.
 - Without AWS credentials, use [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json), service
@@ -182,6 +181,52 @@ X-Forwarded-For: 10.20.30.40, 203.0.113.7
 - Everyone behind the same NAT or company proxy has the same `req.client()`. Allow for that in limits by address, or
   limit by account.
 
+## Passing the ranges to ki
+
+Get the ranges when you deploy, and give them to the application as configuration, here in `TRUSTED_PROXIES`. ki does
+not call a cloud's API, so the application needs no permissions for it, and starts even if that API does not answer.
+
+- **Your load balancer's subnets** are in your own configuration, such as Terraform. They rarely change, so write them
+  down.
+- **The CDN's ranges** change, so fetch them each time.
+
+```sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+subnets="10.0.1.0/24,10.0.2.0/24"  # the load balancer's
+
+# CloudFront. For IPv6, do the same with com.amazonaws.global.ipv6.cloudfront.origin-facing.
+list=$(aws ec2 describe-managed-prefix-lists --query 'PrefixLists[0].PrefixListId' --output text \
+  --filters Name=prefix-list-name,Values=com.amazonaws.global.cloudfront.origin-facing)
+cdn=$(aws ec2 get-managed-prefix-list-entries --prefix-list-id "$list" --output json |
+  jq -er '[.Entries[].Cidr] | select(length > 0) | join(",")')
+
+# Or Cloudflare:
+# cdn=$(curl -fsS https://api.cloudflare.com/client/v4/ips |
+#   jq -er '[.result.ipv4_cidrs[], .result.ipv6_cidrs[]] | select(length > 0) | join(",")')
+
+echo "TRUSTED_PROXIES=$subnets,$cdn"  # give this to the application, for example in its env file
+```
+
+The script fails if it gets no ranges, so that a deployment does not go out without them. The application reads the
+variable:
+
+```cpp
+std::vector<std::string> ranges_from_env() {
+    const char* const text = std::getenv("TRUSTED_PROXIES");
+    if (text == nullptr) {
+        return {};
+    }
+    return std::string_view{text} | std::views::split(',') |
+           std::views::transform([](auto part) { return std::string{std::string_view{part}}; }) |
+           std::ranges::to<std::vector>();
+}
+```
+
+If the variable is missing or empty, or has something that is not a range, `listen` returns an error, so the application
+does not run with a wrong setting.
+
 ## Other CDNs and clouds
 
 The choice is the same as for CloudFront: a number if there is one route, and a list if there are several. What differs
@@ -197,7 +242,7 @@ is what each provider adds to `X-Forwarded-For`:
 | Google Cloud external Application Load Balancer, with or without Cloud CDN | [**2**: the user's, then its own](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header) | Its public address, and [the ranges it connects from](https://docs.cloud.google.com/load-balancing/docs/firewall-rules) | |
 | Akamai | Check yours: its documentation does not say exactly | The list from Site Shield | |
 
-Each of these can be fetched when you deploy, as for [AWS](#when-requests-come-by-different-routes):
+Each of these can be fetched [when you deploy](#passing-the-ranges-to-ki):
 
 | Provider | Where to get its addresses | Login |
 |---|---|---|

@@ -33,6 +33,17 @@ std::string guide() {
     return {std::istreambuf_iterator<char>{file}, {}};
 }
 
+// The guide's example, as it is there.
+std::vector<std::string> ranges_from_env() {
+    const char* const text = std::getenv("TRUSTED_PROXIES");
+    if (text == nullptr) {
+        return {};
+    }
+    return std::string_view{text} | std::views::split(',') |
+           std::views::transform([](auto part) { return std::string{std::string_view{part}}; }) |
+           std::ranges::to<std::vector>();
+}
+
 }  // namespace
 
 TEST_CASE("a trusted proxy gives the user's address and scheme", "[REQ-KISERVE-042][REQ-KISERVE-043]") {
@@ -109,4 +120,14 @@ TEST_CASE("listen reports an invalid client address setting", "[REQ-KISERVE-042]
     const auto bad = listen(ki::TrustedProxies{{"10.0.1.0/24", "10.0.2.0/240"}});
     REQUIRE_FALSE(bad);
     REQUIRE(bad.error().message.contains("10.0.2.0/240"));
+}
+
+TEST_CASE("the guide's example reads the ranges from the environment", "[REQ-KISERVE-042]") {
+    const auto ranges = ranges_from_env();
+    if (ranges.empty()) {
+        SKIP("TRUSTED_PROXIES is not set; CTest sets it");
+    }
+    REQUIRE(ranges == std::vector<std::string>{"10.0.1.0/24", "127.0.0.0/8"});
+    TestServer server{routes(), {.client_address = ki::TrustedProxies{ranges}}};
+    REQUIRE(Client{server.endpoint}.request(get("/", forwarded)).body == "203.0.113.7");
 }

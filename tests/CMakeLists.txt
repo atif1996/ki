@@ -64,4 +64,7 @@ target_link_libraries(ki_server_tests PRIVATE
   ki::ki ki::access_log ki::test ki_testing_folder ki_testing_server Catch2::Catch2WithMain)
 target_compile_definitions(ki_server_tests PRIVATE KI_SOURCE_DIR="${PROJECT_SOURCE_DIR}")  # to compare with docs
 ki_target_warnings(ki_server_tests)
-catch_discover_tests(ki_server_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 120)
+catch_discover_tests(ki_server_tests DISCOVERY_MODE PRE_TEST PROPERTIES
+  TIMEOUT 120
+  ENVIRONMENT "TRUSTED_PROXIES=10.0.1.0/24,127.0.0.0/8"  # for the example in docs/behind-a-proxy.md
+)
