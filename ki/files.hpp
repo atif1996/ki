@@ -8,38 +8,41 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace ki {
 
+// FileOptions configures send_file and serve_files.
 struct FileOptions {
-    // content_type is sent for a file whose extension ki does not know, or for every file sent with send_file.
-    // Empty means to go by the extension, and then application/octet-stream. For a constant, write
-    // std::string{ki::mime::pdf.view()}.
+    // content_type replaces the type that send_file takes from the file's extension. serve_files uses it only for
+    // extensions ki does not know. The default for those is application/octet-stream.
     std::string content_type{};
-    // cache_control is sent as Cache-Control when not empty. Without it a browser decides for itself how long to use
-    // its copy before asking again.
+    // cache_control is the Cache-Control header to send. If empty, none is sent.
     std::string cache_control{};
+    // allow_hidden lists the names starting with a dot that serve_files may serve, such as ".well-known". Each is a
+    // single name, not a path.
+    std::vector<std::filesystem::path> allow_hidden{};
 };
 
-// send_file replies with a file, as Go's http.ServeFile does. A client that has the current version gets a 304, and
-// one that asks for a single range of bytes gets that part. A file that cannot be read to its end, or that changes
-// while it is sent, ends the connection, so that the client never takes what it got for the whole.
+// send_file replies with the file at path, or returns a 404 error if there is none. Like Go's http.ServeFile, it
+// handles conditional and range requests. If the file changes while it is sent, the connection is closed.
 //
-// Reading blocks, so it runs on executor: that of an asio::thread_pool, not the server's own.
+// executor runs the blocking reads. Use a thread pool's, not the server's.
 //
-// path is used as it is, so it must not come from the request; serve_files is for that.
+// path must not come from the request. Use serve_files for that.
 KI_EXPORT asio::awaitable<Result> send_file(Request& req, Response& res, std::filesystem::path path,
                                             asio::any_io_executor executor, FileOptions options = {});
 
-// serve_files returns a handler for the files under folder, for Router::subtree:
+// serve_files returns a handler that serves the files under folder:
 //
 //     router.subtree("/docs/", ki::serve_files("public/docs", pool.get_executor()));
 //
-// The file is named by what the route's wildcard matched, or by the whole path for a route without one, so
-// "/favicon.ico" sends that file. A folder answers with its index.html, and never with a list of its files. Nothing
-// outside folder is sent, whether named with "..", escapes or a symbolic link. Every file in it is, hidden ones
-// included, so keep secrets elsewhere. That check and opening the file are two steps, so do not serve a folder in which
-// someone you do not trust can create links.
+// The route's wildcard names the file, or the whole path if the route has none. A folder is answered with its
+// index.html. Files outside folder and names starting with a dot are answered with 404, even through a link.
+//
+// Every other file is public. Do not serve a folder in which someone you do not trust can create links.
+//
+// For a Kubernetes ConfigMap or Secret, serve "<mount>/..data".
 [[nodiscard]] KI_EXPORT Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor,
                                             FileOptions options = {});
 

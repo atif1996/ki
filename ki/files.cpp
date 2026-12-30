@@ -17,6 +17,7 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -269,13 +270,23 @@ bool is_within(const fs::path& path, const fs::path& folder) {
     return std::ranges::mismatch(folder, path).in1 == folder.end();
 }
 
+// has_hidden is whether a name from first on starts with a dot and is not one of allowed.
+bool has_hidden(fs::path::const_iterator first, fs::path::const_iterator last, std::span<const fs::path> allowed) {
+    return std::any_of(first, last, [&](const fs::path& name) {
+        return name.native().starts_with(fs::path::value_type{'.'}) && !std::ranges::contains(allowed, name);
+    });
+}
+
 struct Found {
     File file{};
     bool is_folder = false;
 };
 
 // find opens the file at relative below folder, following links only as far as they stay inside.
-Found find(const fs::path& folder, const fs::path& relative, bool names_folder) {
+Found find(const fs::path& folder, const fs::path& relative, bool names_folder, std::span<const fs::path> allowed) {
+    if (has_hidden(relative.begin(), relative.end(), allowed)) {
+        return {};
+    }
     std::error_code error;
     const auto root = fs::canonical(folder, error);
     if (error) {
@@ -283,7 +294,12 @@ Found find(const fs::path& folder, const fs::path& relative, bool names_folder) 
     }
     const auto resolve = [&](const fs::path& path) -> std::optional<fs::path> {
         auto real = fs::canonical(path, error);
-        return error || !is_within(real, root) ? std::nullopt : std::optional{std::move(real)};
+        if (error || !is_within(real, root)) {
+            return std::nullopt;
+        }
+        // The real name too: on Windows, "GIT~1" can be another name for ".git".
+        const auto below = std::ranges::mismatch(root, real).in2;
+        return has_hidden(below, real.end(), allowed) ? std::nullopt : std::optional{std::move(real)};
     };
     auto path = resolve(root / relative);
     if (!path) {
@@ -343,7 +359,8 @@ Handler serve_files(std::filesystem::path folder, asio::any_io_executor executor
         if (!relative) {
             co_return std::unexpected(not_found());
         }
-        auto found = co_await detail::run_on(executor, [&] { return find(folder, *relative, names_folder); });
+        auto found = co_await detail::run_on(
+            executor, [&] { return find(folder, *relative, names_folder, options.allow_hidden); });
         if (found.is_folder) {
             const auto path = req.raw_path();
             const auto name = detail::sub(path, path.rfind('/') + 1);

@@ -69,6 +69,8 @@ int serve(asio::ip::port_type port) {
   threads.
 - **Limits are on by default:** 64 KB and 100 fields of headers, 16 MB of body, 10 s for headers and 30 s
   without a byte moving. `ki::ServerOptions` changes them, and `ki::body_limit(bytes)` changes the body's for a route.
+- **Hidden files are not served.** `serve_files` answers 404 for names that start with a dot, such as `.env` and
+  `.git`. `ki::FileOptions{.allow_hidden = {".well-known"}}` allows the names it lists.
 - **One request per connection.** ki closes each connection after its response, so requests that a proxy sends for
   different users can never be mixed up. `keep_alive` in `ki::ServerOptions` keeps connections open, which is faster;
   behind a proxy, make `idle_timeout` longer than the proxy's.

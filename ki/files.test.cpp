@@ -172,6 +172,79 @@ TEST_CASE("links are followed only inside the folder", "[REQ-KISERVE-025]") {
     REQUIRE(ki::test::Recorder::run(handler, request).body == "0123456789");
 }
 
+TEST_CASE("hidden files are not sent unless allowed", "[REQ-KISERVE-038]") {
+    Site site;
+    for (const auto* name : {".env", ".git/config", ".git/index.html", "docs/.draft.html", "docs/.old/page.html",
+                             ".well-known/security.txt", ".well-known/.env", "..data", "a.b/c.d"}) {
+        site.folder.write(fs::path{"site"} / name, name);
+    }
+    for (const auto* target : {"/files/.env", "/files/%2eenv", "/files/.git/config", "/files/.git/", "/files/.git",
+                               "/files/docs/.draft.html", "/files/docs/.old/page.html", "/files/..data",
+                               "/files/.well-known/security.txt", "/files/.missing"}) {
+        CAPTURE(target);
+        const auto out = site.get(target);
+        REQUIRE_FALSE(out.result);
+        REQUIRE(out.result.error().status == Status::not_found);
+        REQUIRE(out.body.empty());
+    }
+    REQUIRE(site.get("/files/a.b/c.d").body == "a.b/c.d");
+
+    site.router.subtree("/some/", ki::serve_files(site.folder.path / "site", site.pool.get_executor(),
+                                                  {.allow_hidden = {".well-known", ".draft.html"}}));
+    REQUIRE(site.get("/some/.well-known/security.txt").body == ".well-known/security.txt");
+    REQUIRE(site.get("/some/docs/.draft.html").body == "docs/.draft.html");
+    REQUIRE(site.status("/some/.well-known/.env") == Status::not_found);
+    REQUIRE(site.status("/some/.env") == Status::not_found);
+    REQUIRE(site.status("/some/.git/config") == Status::not_found);
+
+    // Only names below the served folder count.
+    const auto handler = ki::serve_files(site.folder.path / "site/.git", site.pool.get_executor());
+    auto request = ki::test::make_request("GET", "/config");
+    REQUIRE(ki::test::Recorder::run(handler, request).body == ".git/config");
+}
+
+TEST_CASE("a link does not send a hidden file", "[REQ-KISERVE-038]") {
+    Site site;
+    const auto root = site.folder.path / "site";
+    site.folder.write("site/.env", "secret");
+    site.folder.write("site/.git/config", "secret");
+    std::error_code error;
+    fs::create_symlink(".env", root / "env.txt", error);
+    if (error) {
+        SKIP("this system does not let the test create links");
+    }
+    fs::create_directory_symlink(".git", root / "git");
+    fs::create_symlink("notes.TXT", root / ".notes");
+    REQUIRE(site.status("/files/env.txt") == Status::not_found);
+    REQUIRE(site.status("/files/git/config") == Status::not_found);
+    REQUIRE(site.status("/files/.notes") == Status::not_found);
+    site.router.subtree("/some/",
+                        ki::serve_files(root, site.pool.get_executor(), {.allow_hidden = {".env", ".notes"}}));
+    REQUIRE(site.get("/some/env.txt").body == "secret");
+    REQUIRE(site.get("/some/.notes").body == "0123456789");
+}
+
+TEST_CASE("a Kubernetes volume is served from its ..data folder", "[REQ-KISERVE-038]") {
+    Site site;
+    const auto mount = site.folder.path / "mount";
+    site.folder.write("mount/..2026_01/app.js", "old");
+    site.folder.write("mount/..2026_02/app.js", "new");
+    std::error_code error;
+    fs::create_directory_symlink("..2026_01", mount / "..data", error);
+    if (error) {
+        SKIP("this system does not let the test create links");
+    }
+    fs::create_symlink("..data/app.js", mount / "app.js");
+    site.router.subtree("/mount/", ki::serve_files(mount, site.pool.get_executor()));
+    site.router.subtree("/data/", ki::serve_files(mount / "..data", site.pool.get_executor()));
+    REQUIRE(site.status("/mount/app.js") == Status::not_found);
+    REQUIRE(site.get("/data/app.js").body == "old");
+    // An update points ..data at a new folder.
+    fs::remove(mount / "..data");
+    fs::create_directory_symlink("..2026_02", mount / "..data");
+    REQUIRE(site.get("/data/app.js").body == "new");
+}
+
 TEST_CASE("only GET and HEAD reach files", "[REQ-KISERVE-025]") {
     Site site;
     const auto out = site.get("/files/notes.TXT", {}, "DELETE");
@@ -341,6 +414,8 @@ TEST_CASE("send_file sends the file it is given", "[REQ-KISERVE-024]") {
     REQUIRE(out.body == "secret");
     REQUIRE(value(out, "Content-Type") == "text/x-secret");
     REQUIRE(value(out, "Cache-Control") == "no-store");
+    site.folder.write(".hidden", "hidden");
+    REQUIRE(send(site.folder.path / ".hidden", {}).body == "hidden");
     REQUIRE(send(site.folder.path / "none.txt", {}).result.error().status == Status::not_found);
     REQUIRE(send(site.folder.path, {}).result.error().status == Status::not_found);
 }

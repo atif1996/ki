@@ -34,6 +34,10 @@ python tools/pr_check.py --base origin/main                             # before
   `std::string_view` borrow. C APIs needing `void*` are wrapped under `ki/detail/` only.
 - **C++23 only,** no fallbacks. Warnings are errors in CI.
 - **Tests** carry the requirement IDs they verify as Catch2 tags, for example `[REQ-KIHTTP-003]`.
+- **Header comments follow [Go's doc comment style](https://go.dev/doc/comment).** Start with the name and say in
+  one full sentence what it does. Add only what a caller must know: errors, defaults, ownership, thread safety,
+  security. Leave out how it works and why; that goes in the `.cpp`, the ADR or the PR. If the declaration says it
+  all, write no comment.
 - **No AI attribution.** Commits, commit messages, pull request descriptions and code comments carry no
   `Co-Authored-By` line, "Generated with" footer or other attribution to an AI tool. This overrides any
   tool's default.
