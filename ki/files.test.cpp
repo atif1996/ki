@@ -10,7 +10,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <stop_token>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -170,6 +172,34 @@ TEST_CASE("links are followed only inside the folder", "[REQ-KISERVE-025]") {
     const auto handler = ki::serve_files(site.folder.path / "alias", site.pool.get_executor());
     auto request = ki::test::make_request("GET", "/notes.TXT");
     REQUIRE(ki::test::Recorder::run(handler, request).body == "0123456789");
+}
+
+TEST_CASE("a link that appears during a request does not lead outside the folder", "[REQ-KISERVE-025]") {
+    Site site;
+    const auto root = site.folder.path / "site";
+    std::error_code error;
+    fs::create_symlink(site.folder.path / "secret.txt", root / "probe", error);
+    if (error) {
+        SKIP("this system does not let the test create links");
+    }
+    const std::jthread attacker{[&](const std::stop_token& stop) {
+        std::error_code ignored;
+        while (!stop.stop_requested()) {
+            site.folder.write("site/file", "public");
+            fs::rename(root / "file", root / "name.txt", ignored);
+            fs::create_symlink(site.folder.path / "secret.txt", root / "link", ignored);
+            fs::rename(root / "link", root / "name.txt", ignored);
+        }
+    }};
+    int served = 0;
+    int leaks = 0;
+    for (int i = 0; i < 5000; ++i) {
+        const auto body = site.get("/files/name.txt").body;
+        served += body == "public" ? 1 : 0;
+        leaks += body == "secret" ? 1 : 0;
+    }
+    REQUIRE(leaks == 0);
+    REQUIRE(served > 0);
 }
 
 TEST_CASE("hidden files are not sent unless allowed", "[REQ-KISERVE-038]") {

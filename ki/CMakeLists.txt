@@ -10,6 +10,7 @@ ki_add_library(ki
     detail/http1_parser.cpp
     detail/http_date.cpp
     detail/media_type.cpp
+    detail/regular_file.cpp
     detail/tree.cpp
     files.cpp
     headers.cpp
@@ -57,6 +58,8 @@ ki_add_library(ki
     detail/http1_parser.test.cpp
     detail/http_date.cpp
     detail/http_date.test.cpp
+    detail/regular_file.cpp
+    detail/regular_file.test.cpp
     detail/run_on.test.cpp
     detail/strings.test.cpp
     files.test.cpp
