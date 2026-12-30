@@ -3,10 +3,14 @@
 
 # ki hazards
 
-None. A failure of ki is controlled by its requirements. A library does not know how it will be used, so each product
-that uses it judges in its own risk register whether such a failure could harm someone.
+None. ki is a general web server library with no medical purpose, so it is not a medical device. The standards for
+medical devices do not apply to it, and it has no hazard analysis:
+
+- ISO 14971, risk management for medical devices.
+- IEC 62304, life cycle of medical device software.
+
+What ki must do, and what it refuses, is stated in its requirements. A manufacturer that uses ki in a medical device
+assesses it there, as third-party software.
 
 | ID | Hazard | Cause | Controls |
 |----|--------|-------|----------|
-
-- The router, HTTP types and logging are still to be reviewed.
