@@ -1,39 +1,57 @@
 # Finding the user's address behind a proxy
 
-Behind a load balancer or another proxy, the client that connects to ki is the proxy. This guide shows how to get the
-user's address for each setup, and how to recognize a wrong one.
+Behind a load balancer or another proxy, the client that connects to ki is the proxy. Set
+`ki::ServerOptions::client_address` to tell ki how to find the user. Then `req.client()` and `client` in the access log
+are the user's address, and `ki::require_https` works.
 
-ki has no setting for trusted proxies yet ([#36](https://github.com/atif1996/ki/issues/36)). Until then, the function
-below, which you copy into your application, reads the header.
+## Which setting do you need?
 
-## Which setup do you have?
-
-| Setup | The user's address | Condition |
+| Setup | `client_address` | Condition |
 |---|---|---|
-| Users connect to ki directly | `req.peer()` | Ignore `X-Forwarded-For`: the user wrote it |
-| AWS Application Load Balancer | `caller(req, 1)` | Only the load balancer can reach ki |
-| CloudFront, then an Application Load Balancer | `caller(req, 2)` | Also, only your distribution can reach the load balancer |
-| nginx or Caddy | `caller(req, 1)` | Only the proxy can reach ki |
-| AWS Network Load Balancer | `req.peer()`, if `preserve_client_ip.enabled` is on for the target group | It does not add `X-Forwarded-For`. For TCP, the setting is on by default for instance targets and off for IP targets |
+| Users connect to ki directly | `ki::DirectClients{}` | |
+| AWS Application Load Balancer, nginx or Caddy | `ki::TrustSender{}` | Only the proxy can reach ki |
+| CloudFront, then an Application Load Balancer | `ki::TrustSender{.proxies = 2}` | Also, only your distribution can reach the load balancer |
+| Others can reach ki too, or requests come by different routes | `ki::TrustedProxies{{"10.0.1.0/24", "10.0.2.0/24"}}` | The ranges hold every proxy, and nobody else |
+| AWS Network Load Balancer | `ki::DirectClients{}` | `preserve_client_ip.enabled` is on for the target group. For TCP, it is on by default for instance targets and off for IP targets |
 
-The number is how many proxies each request passes through. **If the condition does not hold, anyone can forge their
-address,** so do not use it for limits, allow lists or audit logs.
+For example, behind an Application Load Balancer:
 
 ```cpp
-// caller returns the user's address when every request comes through this many proxies, each adding the address it saw.
-// Use it only if nothing can reach ki, or a proxy after the first, in another way.
-std::string caller(const ki::Request& req, std::size_t proxies) {
-    const auto trimmed = [](auto part) {
-        return part | std::views::drop_while([](char c) { return c == ' '; }) | std::ranges::to<std::string>();
-    };
-    const auto headers = req.headers().get_all("X-Forwarded-For");  // several are one list
-    const auto addresses = headers | std::views::join_with(',') | std::views::split(',') |
-                           std::views::transform(trimmed) | std::ranges::to<std::vector>();
-    if (proxies == 0 || addresses.size() < proxies) {
-        return req.peer().address().to_string();  // it did not come through all of them
-    }
-    return addresses[addresses.size() - proxies];
-}
+ki::Server server{router, {.client_address = ki::TrustSender{}}};
+```
+
+**If the condition does not hold, anyone can forge their address.** `TrustSender` believes whoever connects, so it needs
+no addresses, and suits load balancers whose addresses change. `TrustedProxies` believes only the addresses it lists.
+
+`req.client()` is empty when a trusted proxy did not give an address that can be read, as with a load balancer's own
+health checks. Treat that as unknown, not as trusted. `req.peer()` is always the client that connected, and
+`X-Forwarded-For` stays in `req.headers()` as it was received.
+
+## Warnings to watch for
+
+ki reports each problem once, through `ServerOptions::on_error`, so set that and write it to your log.
+
+| Message | Cause | Fix |
+|---|---|---|
+| `X-Forwarded-For from 10.0.1.23 is not used, because ServerOptions::client_address is not set. If it is from your proxy, set ki::TrustSender or ki::TrustedProxies. See docs/behind-a-proxy.md` | You are behind a proxy and did not say so. Every user has the proxy's address | Set `client_address` as in the table above. If there is no proxy, a client sent the header: set `ki::DirectClients{}` |
+| `X-Forwarded-For from 10.0.1.23 is not used, because that address is not in ki::TrustedProxies. If it is your proxy, add it. See docs/behind-a-proxy.md` | The proxy's address is missing from the list, or someone reached ki without the proxy | If the address is your proxy's, add its range. If not, close that way in |
+
+An invalid setting, such as `"10.0.1.0/240"`, is an error from `listen`.
+
+Some mistakes give no warning:
+
+| What you see | Cause | Fix |
+|---|---|---|
+| `client` is an address of CloudFront | `proxies` is too low | Count CloudFront too |
+| `client` is empty for every request | `proxies` is too high, or the proxy does not add `X-Forwarded-For` or adds a port to it | Correct the number, or the proxy's settings |
+| `client` is whatever a client sends in the header | Clients can reach ki without the proxy, or the proxy does not append | Close the other way in, and set the proxy to append |
+| `require_https` answers 403 to everyone | `client_address` is not set, or the proxy does not send `X-Forwarded-Proto` | Set them |
+
+To check, send a forged header through the proxy, and look at `client` in the access log. It must be your own address,
+not `1.2.3.4`:
+
+```sh
+curl -H 'X-Forwarded-For: 1.2.3.4' https://app.example.com/
 ```
 
 ## What ki receives
@@ -63,8 +81,8 @@ X-Forwarded-For: 203.0.113.7
                  └─ added by the load balancer: the user
 ```
 
-One proxy, so take the last address: `caller(req, 1)` is `203.0.113.7`. `req.peer()` is `10.0.1.23`, the load balancer,
-because that is who connected to ki.
+One proxy, so ki takes the last address: with `TrustSender{}`, `req.client()` is `203.0.113.7`. `req.peer()` is
+`10.0.1.23`, the load balancer, because that is who connected to ki.
 
 ### Through CloudFront and a load balancer
 
@@ -81,7 +99,9 @@ X-Forwarded-For: 203.0.113.7, 198.51.100.9
                  └─ added by CloudFront: the user
 ```
 
-Two proxies, so take the second address from the end: `caller(req, 2)` is `203.0.113.7`.
+Two proxies, so ki takes the second address from the end: with `TrustSender{.proxies = 2}`, `req.client()` is
+`203.0.113.7`. With `TrustedProxies`, ki goes back from the end past every address in the list, so the list must have
+CloudFront's ranges too.
 
 ### When the user forges the header
 
@@ -94,8 +114,25 @@ X-Forwarded-For: 1.2.3.4, 203.0.113.7
                  └─ sent by the user: forged
 ```
 
-`caller(req, 1)` is still `203.0.113.7`. This is why it counts from the end: your proxies wrote the last addresses, and
-anyone could have written the ones before them. **Never take the first address.**
+`req.client()` is still `203.0.113.7`. This is why ki counts from the end: your proxies wrote the last addresses, and
+anyone could have written the ones before them. **If you read the header yourself, never take the first address.**
+
+### An extra address is not proof of forgery
+
+An address before those that your proxies added is unverified, not necessarily forged. A company's web proxy can add its
+employee's internal address, and the header then looks the same:
+
+```
+X-Forwarded-For: 10.20.30.40, 203.0.113.7
+                 │            └─ added by the load balancer: the company's public address
+                 └─ added by the company's web proxy, or forged: ki cannot tell
+```
+
+- Do not block a user for sending the header. `req.client()` is right in both cases.
+- NAT does not write this header. It changes the address of the connection, so your proxy sees the public address, and
+  the internal one never reaches ki.
+- Everyone behind the same NAT or company proxy has the same `req.client()`. Allow for that in limits by address, or
+  limit by account.
 
 ## Setting up the proxy
 
@@ -122,29 +159,3 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 
 Listen on `127.0.0.1` when the proxy is on the same machine.
-
-## Signs of a wrong setup
-
-ki does not report a wrong setup, so check the address after each change to the proxies.
-
-| What you see | Cause | Fix |
-|---|---|---|
-| Every line of the access log has the same private `peer`, such as `10.0.1.23` | Expected behind a proxy: `peer` is the proxy | Use `caller` for the user |
-| `caller` returns the load balancer's address | There are fewer addresses in the header than the number given: the number is too high, the request skipped a proxy, or the proxy does not add the header | Correct the number, or make the proxy append |
-| `caller` returns an address of CloudFront | The number is too low | Count CloudFront too |
-| `caller` returns whatever a client sends in the header | Clients can reach ki without the proxy, or the proxy does not append | Close the other way in, and set the proxy to append |
-| A limit by address blocks everyone at once | It uses `req.peer()`, which all users share | Use `caller` |
-
-To check, add a route that answers with what `caller` returns, here for one proxy:
-
-```cpp
-router.get("/caller", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
-    co_return co_await res.text(caller(req, 1));
-});
-```
-
-Then send a forged header through the proxy. The answer must be your own address, not `1.2.3.4`:
-
-```sh
-curl -H 'X-Forwarded-For: 1.2.3.4' https://app.example.com/caller
-```

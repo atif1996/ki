@@ -3,6 +3,7 @@ module ki:detail.connection;
 
 import std;
 import ki.asio;
+import ki.detail.client_address;
 import ki.detail.http1_parser;
 import :request;
 import :response;
@@ -28,6 +29,9 @@ struct ServerState {
     // registration_errors, when set, returns the errors that keep the server from listening.
     std::function<std::vector<Error>()> registration_errors{};
     std::atomic<bool> stopping = false;
+    ProxyTrust trust{};
+    std::optional<Error> invalid_option{};
+    std::atomic<bool> warned_of_proxy = false;
 
     std::mutex mutex{};
     std::uint64_t next_id = 0;
@@ -106,6 +110,7 @@ private:
     // read_head waits for the next request's head, and is false when the connection should end instead.
     asio::awaitable<bool> read_head();
     asio::awaitable<Next> serve_request();
+    void find_client(Request& request);
     // answer replies with error in place of what the handler had prepared.
     asio::awaitable<Next> answer(const RequestHead& head, const Headers& prepared, const Error& error, bool keep_alive,
                                  Sent& on_wire);

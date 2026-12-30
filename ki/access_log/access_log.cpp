@@ -19,6 +19,7 @@ void write_record(const log::Logger& logger, const Request& req, const detail::S
                   std::chrono::steady_clock::duration took) {
     const auto route = req.route_pattern();
     const auto peer = req.peer().address().to_string();
+    const auto client = req.client() ? req.client()->to_string() : std::string{};
     const auto ms = std::chrono::duration<double, std::milli>{took}.count();
     const auto cause = req.context().cause();
     const auto to = cause ? logger.with({{.key = "cancelled", .value = name_of(*cause)}}) : logger;
@@ -29,6 +30,7 @@ void write_record(const log::Logger& logger, const Request& req, const detail::S
                         {.key = "bytes", .value = sent.body_bytes},
                         {.key = "duration_ms", .value = ms},
                         {.key = "request_id", .value = req.id()},
+                        {.key = "client", .value = client},
                         {.key = "peer", .value = peer}});
 }
 

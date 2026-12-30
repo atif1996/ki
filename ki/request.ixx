@@ -48,8 +48,17 @@ public:
     [[nodiscard]] std::string_view authority() const noexcept { return authority_; }
 
     // peer returns the address and port of the connected client. Behind a proxy that is the proxy, not the user. An
-    // IPv4 client of an IPv6 listener has an IPv4-mapped address. docs/behind-a-proxy.md shows how to find the user's.
+    // IPv4 client of an IPv6 listener has an IPv4-mapped address. See client for the user.
     [[nodiscard]] const asio::ip::tcp::endpoint& peer() const noexcept { return peer_; }
+
+    // client returns the user's address, as ServerOptions::client_address says how to find it, or that of peer. It is
+    // empty if a trusted proxy did not give an address. IPv4-mapped addresses are IPv4, and IPv6 ones have no zone.
+    [[nodiscard]] const std::optional<asio::ip::address>& client() const noexcept { return client_; }
+    // set_client replaces what client returns, for tests and for middleware that knows better.
+    void set_client(std::optional<asio::ip::address> address) noexcept { client_ = std::move(address); }
+    // is_https reports whether a trusted proxy said that the user came over HTTPS.
+    [[nodiscard]] bool is_https() const noexcept { return https_; }
+    void set_https(bool https) noexcept { https_ = https; }
 
     // id returns the request's ID, or an empty string if neither ki::request_id nor set_id gave it one.
     [[nodiscard]] std::string_view id() const noexcept { return id_; }
@@ -123,6 +132,8 @@ private:
     std::string raw_query_{};
     std::string authority_{};
     asio::ip::tcp::endpoint peer_{};
+    std::optional<asio::ip::address> client_{};
+    bool https_ = false;
     std::string id_{};
     std::optional<Error> target_error_{};
     std::optional<std::string> decoded_path_{};

@@ -1,6 +1,7 @@
 module ki;
 
 import std;
+import ki.detail.client_address;
 import ki.detail.media_type;
 import ki.detail.strings;
 
@@ -22,6 +23,7 @@ Request::Request(std::string method, std::string target, Headers headers, std::u
     : method_{std::move(method)},
       target_{std::move(target)},
       peer_{std::move(peer)},
+      client_{detail::plain(peer_.address())},
       headers_{std::move(headers)},
       body_{std::move(body)} {
     if (auto parsed = url::parse_target(method_, target_)) {

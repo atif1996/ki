@@ -18,7 +18,8 @@ export namespace ki {
 //   - bytes, how much of the body was sent.
 //   - duration_ms, until the response was sent.
 //   - request_id, from Request::id.
-//   - peer, the address of Request::peer. Behind a proxy that is the proxy's; see docs/behind-a-proxy.md.
+//   - client, the user's address, from Request::client, or empty.
+//   - peer, the address of Request::peer. Behind a proxy that is the proxy's.
 //   - cancelled, only if the request was: client_left, client_stalled, deadline_passed or server_stopping.
 [[nodiscard]] Middleware access_log(log::Logger logger);
 

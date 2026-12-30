@@ -1,4 +1,4 @@
-// The examples from README.md and docs/behind-a-proxy.md, compiled and run so the documentation stays accurate.
+// The examples from README.md, compiled and run so the documentation stays accurate.
 
 #include <catch2/catch_test_macros.hpp>
 #include <csignal>
@@ -267,28 +267,12 @@ ki::Router logged_router(const ki::log::Logger& logger) {
     ki::Router router;
     router.use({ki::request_id(), ki::access_log(logger)});  // first, so that they cover everything after them
     router.get("/whoami", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
-        co_return co_await res.text(std::format("{} {}", req.id(), req.peer().address().to_string()));
+        co_return co_await res.text(
+            std::format("{} {}", req.id(), req.client() ? req.client()->to_string() : "unknown"));
     });
     return router;
 }
 // --- README access log example ends ---
-
-// --- docs/behind-a-proxy.md example begins ---
-// caller returns the user's address when every request comes through this many proxies, each adding the address it saw.
-// Use it only if nothing can reach ki, or a proxy after the first, in another way.
-std::string caller(const ki::Request& req, std::size_t proxies) {
-    const auto trimmed = [](auto part) {
-        return part | std::views::drop_while([](char c) { return c == ' '; }) | std::ranges::to<std::string>();
-    };
-    const auto headers = req.headers().get_all("X-Forwarded-For");  // several are one list
-    const auto addresses = headers | std::views::join_with(',') | std::views::split(',') |
-                           std::views::transform(trimmed) | std::ranges::to<std::vector>();
-    if (proxies == 0 || addresses.size() < proxies) {
-        return req.peer().address().to_string();  // it did not come through all of them
-    }
-    return addresses[addresses.size() - proxies];
-}
-// --- docs/behind-a-proxy.md example ends ---
 
 }  // namespace
 
@@ -302,20 +286,5 @@ TEST_CASE("the README access log example logs a request", "[REQ-KISERVE-041]") {
                                           {asio::ip::make_address("10.0.0.5"), 4000});
     REQUIRE(ki::test::Recorder::run(logged_router(logger), request).body == "abc 10.0.0.5");
     REQUIRE(log.contains(R"("method":"GET","path":"/whoami","route":"/whoami","status":200,"bytes":12,)"));
-    REQUIRE(log.contains(R"("request_id":"abc","peer":"10.0.0.5"})"));
-}
-
-TEST_CASE("the proxy guide's example finds the user's address", "[REQ-KISERVE-039]") {
-    const auto caller_of = [](ki::Headers headers, std::size_t proxies) {
-        const auto request =
-            ki::test::make_request("GET", "/", std::move(headers), {}, {asio::ip::make_address("10.0.0.5"), 4000});
-        return caller(request, proxies);
-    };
-    REQUIRE(caller_of({}, 1) == "10.0.0.5");
-    REQUIRE(caller_of({{"X-Forwarded-For", "192.0.2.1"}}, 1) == "192.0.2.1");
-    REQUIRE(caller_of({{"X-Forwarded-For", "1.2.3.4, 192.0.2.1"}}, 1) == "192.0.2.1");
-    REQUIRE(caller_of({{"X-Forwarded-For", "1.2.3.4"}, {"X-Forwarded-For", "5.6.7.8,192.0.2.1"}}, 1) == "192.0.2.1");
-    REQUIRE(caller_of({{"X-Forwarded-For", "192.0.2.1, 198.51.100.9"}}, 2) == "192.0.2.1");
-    REQUIRE(caller_of({{"X-Forwarded-For", "1.2.3.4, 192.0.2.1, 198.51.100.9"}}, 2) == "192.0.2.1");
-    REQUIRE(caller_of({{"X-Forwarded-For", "192.0.2.1"}}, 2) == "10.0.0.5");
+    REQUIRE(log.contains(R"("request_id":"abc","client":"10.0.0.5","peer":"10.0.0.5"})"));
 }

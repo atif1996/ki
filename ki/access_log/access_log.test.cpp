@@ -37,7 +37,7 @@ TEST_CASE("the access log describes a request and its response", "[REQ-KISERVE-0
     REQUIRE(log.lines() == 1);
     REQUIRE(log.has("level=INFO msg=request method=GET path=/users/42 route=/users/{id} status=200 bytes=5 "));
     REQUIRE(log.has(" duration_ms="));
-    REQUIRE(log.has(" request_id=abc peer=192.0.2.7\n"));
+    REQUIRE(log.has(" request_id=abc client=192.0.2.7 peer=192.0.2.7\n"));
     REQUIRE_FALSE(log.has("secret"));
     REQUIRE_FALSE(log.has("cancelled"));
 }

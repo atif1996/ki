@@ -2,6 +2,7 @@ module ki;
 
 import std;
 import :detail.connection;
+import ki.detail.client_address;
 import ki.detail.deadline;
 
 namespace ki {
@@ -13,6 +14,16 @@ using detail::Listener;
 using detail::ServerState;
 constexpr auto checked = asio::as_tuple(asio::use_awaitable);
 
+std::expected<detail::ProxyTrust, Error> make_trust(const ClientAddress& choice) {
+    if (const auto* sender = std::get_if<TrustSender>(&choice)) {
+        return detail::ProxyTrust::sender(sender->proxies);
+    }
+    if (const auto* proxies = std::get_if<TrustedProxies>(&choice)) {
+        return detail::ProxyTrust::ranges(proxies->ranges);
+    }
+    return detail::ProxyTrust{};
+}
+
 std::shared_ptr<ServerState> make_state(Handler handler, ServerOptions options) {
     auto state = std::make_shared<ServerState>();
     if (!handler) {
@@ -20,6 +31,11 @@ std::shared_ptr<ServerState> make_state(Handler handler, ServerOptions options) 
     }
     state->handler =
         options.request_timeout ? timeout(*options.request_timeout)(std::move(handler)) : std::move(handler);
+    if (auto trust = make_trust(options.client_address)) {
+        state->trust = std::move(*trust);
+    } else {
+        state->invalid_option = std::move(trust.error());
+    }
     state->options = std::move(options);
     return state;
 }
@@ -118,6 +134,9 @@ std::expected<tcp::endpoint, Error> Server::listen(asio::any_io_executor executo
         if (auto errors = state_->registration_errors(); !errors.empty()) {
             return std::unexpected(std::move(errors.front()));
         }
+    }
+    if (state_->invalid_option) {
+        return std::unexpected(*state_->invalid_option);
     }
     if (state_->stopping) {
         return std::unexpected(Error{.message = "the server was shut down"});

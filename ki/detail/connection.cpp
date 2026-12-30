@@ -347,6 +347,7 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
         co_return Next::close;
     }
     request.limit_body(server_->options.max_body);
+    find_client(request);
 
     bool keep_alive = head.keep_alive && server_->options.keep_alive;
     bool sent = false;
@@ -390,6 +391,26 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
         co_return co_await answer(head, response.headers(), ended.result.error(), keep_alive, on_wire);
     }
     co_return keep_alive && !client_left_ ? Next::request : Next::close;
+}
+
+void Connection::find_client(Request& request) {
+    const auto& choice = server_->options.client_address;
+    const auto& peer = peer_.address();
+    const auto client = server_->trust.client(peer, request.headers());
+    request.set_client(client.address);
+    request.set_https(client.https);
+
+    if (std::holds_alternative<DirectClients>(choice) || server_->trust.trusts(peer) ||
+        !request.headers().contains("X-Forwarded-For") || server_->warned_of_proxy.exchange(true)) {
+        return;
+    }
+    const auto why = std::holds_alternative<std::monostate>(choice)
+                         ? "ServerOptions::client_address is not set. If it is from your proxy, set ki::TrustSender or "
+                           "ki::TrustedProxies"
+                         : "that address is not in ki::TrustedProxies. If it is your proxy, add it";
+    server_->report({.message = std::format("X-Forwarded-For from {} is not used, because {}. See "
+                                            "docs/behind-a-proxy.md",
+                                            plain(peer).to_string(), why)});
 }
 
 asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, const Headers& prepared,

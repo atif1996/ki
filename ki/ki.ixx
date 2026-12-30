@@ -6,6 +6,7 @@ export module ki;
 export import ki.asio;
 export import ki.http;
 export import :body_limit;
+export import :client_address;
 export import :context;
 export import :files;
 export import :handler;

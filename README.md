@@ -7,7 +7,7 @@ A chi-style router and Go `net/http`-style HTTP server for C++23 coroutines, bui
 and llhttp.
 
 ki has a chi-compatible router, an HTTP/1.1 server with time and size limits, file serving, and structured
-logging. Of the middleware, only time and body limits, request IDs and the access log exist yet. See [docs/PLAN.md](docs/PLAN.md) for the design, the phases and the tests that
+logging. Of the middleware, only time and body limits, request IDs, the access log and `require_https` exist yet. See [docs/PLAN.md](docs/PLAN.md) for the design, the phases and the tests that
 define when each phase is done, and [docs/go-comparison.md](docs/go-comparison.md) for where ki differs from Go and chi.
 
 **ki supports only HTTP/1.1, without TLS, and expects a load balancer in front of it to handle TLS,** such as an AWS
@@ -204,7 +204,7 @@ ki::Router logged_router(const ki::log::Logger& logger) {
     ki::Router router;
     router.use({ki::request_id(), ki::access_log(logger)});  // first, so that they cover everything after them
     router.get("/whoami", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
-        co_return co_await res.text(std::format("{} {}", req.id(), req.peer().address().to_string()));
+        co_return co_await res.text(std::format("{} {}", req.id(), req.client() ? req.client()->to_string() : "unknown"));
     });
     return router;
 }
@@ -213,12 +213,11 @@ ki::Router logged_router(const ki::log::Logger& logger) {
 With a `ki::log::JsonSink`, a record is:
 
 ```json
-{"time":"2026-12-30T10:00:00.000Z","level":"INFO","msg":"request","method":"GET","path":"/whoami","route":"/whoami","status":200,"bytes":32,"duration_ms":0.21,"request_id":"5f0c6a1be2d94477-000001","peer":"10.0.0.5"}
+{"time":"2026-12-30T10:00:00.000Z","level":"INFO","msg":"request","method":"GET","path":"/whoami","route":"/whoami","status":200,"bytes":35,"duration_ms":0.21,"request_id":"5f0c6a1be2d94477-000001","client":"203.0.113.7","peer":"10.0.1.23"}
 ```
 
-- **`peer` is the connected client.** Behind a proxy, `req.peer()` and the record give the proxy's address, not the
-  user's. Do not limit or allow users by it there; see
-  [docs/behind-a-proxy.md](docs/behind-a-proxy.md).
+- **`client` is the user, and `peer` who connected to ki.** Behind a proxy they differ only if ki knows about the proxy;
+  see [below](#the-users-address-behind-a-load-balancer).
 - **IDs come from `X-Request-Id`** if the request has a usable one. Unless the proxy sets that header, a client can
   choose its ID.
 - **`status` is 0** if no response was sent, for example because the client stalled. A cancelled request also has
@@ -228,10 +227,22 @@ With a `ki::log::JsonSink`, a record is:
 
 ### The user's address behind a load balancer
 
-Behind a load balancer, `req.peer()` is the load balancer. The user's address is in `X-Forwarded-For`, which ki passes on
-as it was received and does not use itself, because a client can send it too.
-[docs/behind-a-proxy.md](docs/behind-a-proxy.md) shows how to read it safely for an AWS load balancer, CloudFront and
-nginx, and how to recognize a wrong setup.
+Behind a load balancer, `req.peer()` is the load balancer. Tell ki where to find the user, and `req.client()` and the
+access log have the user's address:
+
+| Setup | `ServerOptions::client_address` |
+|---|---|
+| Only your load balancer can reach ki | `ki::TrustSender{}` |
+| The same, with CloudFront in front of it | `ki::TrustSender{.proxies = 2}` |
+| Others can reach ki too | `ki::TrustedProxies{{"10.0.1.0/24"}}`, with your proxies' addresses |
+| No proxy | `ki::DirectClients{}` |
+
+If it is not set and `X-Forwarded-For` arrives, ki warns once through `on_error`:
+`X-Forwarded-For from 10.0.1.23 is not used, because ServerOptions::client_address is not set.`
+
+`router.with({ki::require_https()})` answers 403 unless the trusted proxy says that the user came over HTTPS.
+[docs/behind-a-proxy.md](docs/behind-a-proxy.md) has the settings for AWS, CloudFront and nginx, and the signs of a
+wrong setup.
 
 ## Passing values through a request
 
