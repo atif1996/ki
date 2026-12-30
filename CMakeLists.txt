@@ -34,7 +34,11 @@ if(NOT CMAKE_GENERATOR MATCHES "^Ninja")
 endif()
 
 if(WIN32 AND BUILD_SHARED_LIBS)
-  message(FATAL_ERROR "ki: only static libraries are supported on Windows; set BUILD_SHARED_LIBS to OFF")
+  set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+  if(PROJECT_IS_TOP_LEVEL)
+    # A program finds the DLLs in its own directory.
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+  endif()
 endif()
 
 if(KI_BUILD_FUZZERS)

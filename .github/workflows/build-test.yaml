@@ -30,12 +30,10 @@ jobs:
           - { name: macos, os: macos-26, brew: llvm }
           - { name: windows-msvc, os: windows-2025 }
         linkage: [static, shared]
-        # macOS is a developer platform: it builds after merging, not on every pull request commit. Windows supports
-        # only static libraries.
+        # macOS is a developer platform: it builds after merging, not on every pull request commit.
         exclude: >-
           ${{ github.event_name == 'pull_request'
-          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "brew": "llvm"}}, {"config": {"name": "windows-msvc", "os": "windows-2025"}, "linkage": "shared"}]')
-          || fromJSON('[{"config": {"name": "windows-msvc", "os": "windows-2025"}, "linkage": "shared"}]') }}
+          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "brew": "llvm"}}]') || fromJSON('[]') }}
     defaults:
       run:
         shell: bash
@@ -159,13 +157,14 @@ jobs:
         # With the compiler ki was built with, because a program's modules must all come from one compiler.
         run: |
           deps=build/Release/generators
+          shared=$([ "$SHARED" = True ] && echo --shared || true)
           if [ "$RUNNER_OS" = Windows ]; then
             export CC=cl CXX=cl
-            cmd //c "$(cygpath -w "$deps/conanvcvars.bat") && python scripts/ci_checks.py consumers --deps $deps"
+            cmd //c "$(cygpath -w "$deps/conanvcvars.bat") && python scripts/ci_checks.py consumers --deps $deps $shared"
           else
             cc="${{ matrix.config.cc }}" cxx="${{ matrix.config.cxx }}"
             export CC="${cc:-$KI_CC}" CXX="${cxx:-$KI_CXX}"
-            python scripts/ci_checks.py consumers --deps "$deps" $([ "$SHARED" = True ] && echo --shared)
+            python scripts/ci_checks.py consumers --deps "$deps" $shared
           fi
 
   # With Clang: GCC 15 crashes when it compiles `std` with these flags.

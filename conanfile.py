@@ -2,7 +2,6 @@ import os
 import re
 
 from conan import ConanFile
-from conan.errors import ConanInvalidConfiguration
 from conan.tools.build import check_min_cppstd
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 from conan.tools.files import copy, load
@@ -46,8 +45,6 @@ class KiConan(ConanFile):
 
     def validate(self):
         check_min_cppstd(self, 23)
-        if self.settings.os == "Windows" and self.options.shared:
-            raise ConanInvalidConfiguration("ki supports only static libraries on Windows")
 
     def _skip_tests(self):
         return self.conf.get("tools.build:skip_test", default=False, check_type=bool)
