@@ -2,9 +2,12 @@
 
 include(CMakeFindDependencyMacro)
 find_dependency(asio CONFIG)
-find_dependency(re2 CONFIG)
-find_dependency(llhttp CONFIG)
-include("${CMAKE_CURRENT_LIST_DIR}/ki-llhttp.cmake")
+if(NOT "@BUILD_SHARED_LIBS@")
+  # Shared ki libraries have linked these already.
+  find_dependency(re2 CONFIG)
+  find_dependency(llhttp CONFIG)
+  include("${CMAKE_CURRENT_LIST_DIR}/ki-llhttp.cmake")
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/ki-targets.cmake")
 check_required_components(ki)

@@ -20,7 +20,7 @@ design, the phases and the decisions; ADRs are in [docs/adr/](docs/adr/).
 conan build . -s compiler.cppstd=23 -o "&:shared=True" --build=missing   # configure, build, test
 ctest --preset conan-release -R <regex>                                 # one test, after conan install
 python3 scripts/ci_checks.py policy                                    # also: versions, deps, consumers
-git ls-files '*.cpp' '*.cppm' '*.hpp' | xargs clang-format --dry-run --Werror
+git ls-files '*.cpp' '*.ixx' | xargs clang-format --dry-run --Werror
 make genreq                                                            # after editing requirements or hazards
 make hooks                                                             # once per clone: check them at each commit
 python tools/pr_check.py --base origin/main                             # before asking for review

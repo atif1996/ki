@@ -38,6 +38,10 @@ function(ki_add_library name)
   endif()
 
   target_compile_features(${target} PUBLIC cxx_std_23)
+  if(BUILD_SHARED_LIBS)
+    # A shared library has linked these already, but CMake would still ask consumers for them, to compile the modules.
+    list(TRANSFORM arg_PRIVATE_DEPS REPLACE "^([^$].*)$" "$<BUILD_LOCAL_INTERFACE:\\1>")
+  endif()
   target_link_libraries(${target} PUBLIC ${arg_PUBLIC_DEPS} PRIVATE ${arg_PRIVATE_DEPS})
   set_target_properties(${target} PROPERTIES
     EXPORT_NAME ${name}

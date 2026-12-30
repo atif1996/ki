@@ -45,7 +45,7 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 
 if(KI_CLANG_TIDY)
-  find_program(KI_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)
+  find_program(KI_CLANG_TIDY_EXE NAMES clang-tidy-21 clang-tidy REQUIRED)  # of the version of the Clang in use
 endif()
 
 find_package(asio CONFIG REQUIRED)
