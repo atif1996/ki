@@ -1,5 +1,8 @@
 # ki
 
+[![Build&Test](https://github.com/atif1996/ki/actions/workflows/build-test.yaml/badge.svg?branch=main)](https://github.com/atif1996/ki/actions/workflows/build-test.yaml?query=branch%3Amain)
+[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/atif1996/ki/badges/badge.json)](https://github.com/atif1996/ki/actions/workflows/build-test.yaml?query=branch%3Amain)
+
 A chi-style router and Go `net/http`-style HTTP server for C++23 coroutines, built on standalone Asio
 and llhttp.
 
@@ -380,6 +383,9 @@ python3 scripts/ci_checks.py versions     # CMakeLists.txt, vcpkg.json and the C
 python3 scripts/ci_checks.py deps         # no forbidden dependencies
 python3 scripts/ci_checks.py consumers --deps build/Release/generators --shared
 ```
+
+CI measures how much of ki the tests run, and comments on each pull request with the share before and after it.
+`scripts/coverage.py` reads the measurement and writes the comment.
 
 ## License
 
