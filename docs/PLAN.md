@@ -92,6 +92,7 @@ ki/                               # repository root
 │   ├── *.test.cpp                # unit tests, next to the code they test
 │   ├── detail/                   # private modules and sources; not installed
 │   ├── log/                      # ki::log, structured logging; import ki.log
+│   ├── access_log/               # ki::access_log, the access log middleware; import ki.access_log
 │   └── test/                     # ki::test, the Recorder for testing handlers; import ki.test
 ├── tests/
 │   ├── conformance/              # the ported chi and Go router suites

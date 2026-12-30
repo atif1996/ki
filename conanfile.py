@@ -80,4 +80,4 @@ class KiConan(ConanFile):
         self.cpp_info.set_property("cmake_find_mode", "none")
         self.cpp_info.builddirs = [os.path.join("lib", "cmake", "ki")]
         # For the run environment, and for consumers that do not use CMake to find the libraries.
-        self.cpp_info.libs = ["ki_test", "ki_log", "ki", "ki_http", "ki_asio"]
+        self.cpp_info.libs = ["ki_test", "ki_access_log", "ki_log", "ki", "ki_http", "ki_asio"]

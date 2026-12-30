@@ -25,13 +25,14 @@ std::shared_ptr<ServerState> make_state(Handler handler, ServerOptions options) 
 }
 
 // add registers a connection, unless the server is stopping.
-std::shared_ptr<Connection> add(const std::shared_ptr<ServerState>& state, tcp::socket socket) {
+std::shared_ptr<Connection> add(const std::shared_ptr<ServerState>& state, tcp::socket socket,
+                                const tcp::endpoint& peer) {
     const std::scoped_lock lock{state->mutex};
     if (state->stopping) {
         return {};
     }
     const auto id = state->next_id++;
-    auto connection = std::make_shared<Connection>(state, std::move(socket), id);
+    auto connection = std::make_shared<Connection>(state, std::move(socket), peer, id);
     state->connections.emplace(id, connection);
     return connection;
 }
@@ -42,8 +43,10 @@ asio::awaitable<void> accept(std::shared_ptr<ServerState> state, std::shared_ptr
     constexpr std::chrono::milliseconds longest_wait{1000};
     auto wait = first_wait;
     while (!state->stopping) {
+        // From accepting, because a client that has already left has no address to ask the socket for.
+        tcp::endpoint peer;
         auto [error, socket] = co_await listener->acceptor.async_accept(
-            asio::any_io_executor{asio::make_strand(listener->executor)}, checked);
+            asio::any_io_executor{asio::make_strand(listener->executor)}, peer, checked);
         if (state->stopping || error == asio::error::operation_aborted) {
             break;
         }
@@ -61,7 +64,7 @@ asio::awaitable<void> accept(std::shared_ptr<ServerState> state, std::shared_ptr
         wait = first_wait;
         std::error_code ignored;
         (void)socket.set_option(tcp::no_delay{true}, ignored);
-        if (auto connection = add(state, std::move(socket))) {
+        if (auto connection = add(state, std::move(socket), peer)) {
             const auto executor = connection->executor();
             asio::co_spawn(executor, Connection::run(std::move(connection)), asio::detached);
         }

@@ -50,9 +50,11 @@ class Connection : public std::enable_shared_from_this<Connection> {
 public:
     // Defined here because GCC 15 crashes on a constructor that sets Asio members in another file. Inline because
     // Visual Studio's linker does not find it otherwise.
-    inline Connection(std::shared_ptr<ServerState> server, asio::ip::tcp::socket socket, std::uint64_t id)
+    inline Connection(std::shared_ptr<ServerState> server, asio::ip::tcp::socket socket, asio::ip::tcp::endpoint peer,
+                      std::uint64_t id)
         : server_{std::move(server)},
           socket_{std::move(socket)},
+          peer_{std::move(peer)},
           id_{id},
           parser_{{.max_header_bytes = server_->options.max_header_bytes,
                    .max_header_count = server_->options.max_header_count,
@@ -87,7 +89,8 @@ private:
     asio::awaitable<bool> read_head();
     asio::awaitable<Next> serve_request();
     // answer replies with error in place of what the handler had prepared.
-    asio::awaitable<Next> answer(const RequestHead& head, const Headers& prepared, const Error& error, bool keep_alive);
+    asio::awaitable<Next> answer(const RequestHead& head, const Headers& prepared, const Error& error, bool keep_alive,
+                                 Sent& on_wire);
     asio::awaitable<void> refuse(Status status);
     asio::awaitable<void> close();
 
@@ -107,7 +110,8 @@ private:
     [[nodiscard]] bool out_of_time() const;
     // must_stop is whether the current handler's writes should fail.
     asio::awaitable<bool> must_stop();
-    asio::awaitable<Result> write_all(std::span<asio::const_buffer> parts);
+    // write_all sends parts. taken, if given, is how much of them the system accepted, also when it fails.
+    asio::awaitable<Result> write_all(std::span<asio::const_buffer> parts, std::size_t* taken = nullptr);
 
     using Deadline = std::optional<std::chrono::steady_clock::time_point>;
     // set_deadline closes the connection unless deadline is moved or reset within limit.
@@ -118,6 +122,7 @@ private:
 
     std::shared_ptr<ServerState> server_;
     asio::ip::tcp::socket socket_;
+    asio::ip::tcp::endpoint peer_;
     std::uint64_t id_;
 
     Http1Parser parser_;

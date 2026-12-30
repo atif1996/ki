@@ -43,7 +43,7 @@ add_executable(ki_integration_tests
   integration/shared_library_context/context.test.cpp
   integration/toolchain.test.cpp)
 target_link_libraries(ki_integration_tests PRIVATE
-  ki::ki ki::test ki_context_probe ki_testing_router ki_testing_server ki_testing_timer_owner
+  ki::ki ki::access_log ki::test ki_context_probe ki_testing_router ki_testing_server ki_testing_timer_owner
   llhttp::llhttp Catch2::Catch2WithMain)
 ki_target_warnings(ki_integration_tests)
 catch_discover_tests(ki_integration_tests DISCOVERY_MODE PRE_TEST)
@@ -51,6 +51,7 @@ catch_discover_tests(ki_integration_tests DISCOVERY_MODE PRE_TEST)
 # server: a server on a loopback port, driven byte by byte.
 set(server_tests
   integration/server.test.cpp
+  integration/server_access_log.test.cpp
   integration/server_blocking.test.cpp
   integration/server_files.test.cpp
   integration/server_limits.test.cpp
@@ -58,6 +59,7 @@ set(server_tests
   integration/server_time.test.cpp)
 add_executable(ki_server_tests ${server_tests})
 ki_coroutine_sources(${server_tests})
-target_link_libraries(ki_server_tests PRIVATE ki::ki ki::test ki_testing_folder ki_testing_server Catch2::Catch2WithMain)
+target_link_libraries(ki_server_tests PRIVATE
+  ki::ki ki::access_log ki::test ki_testing_folder ki_testing_server Catch2::Catch2WithMain)
 ki_target_warnings(ki_server_tests)
 catch_discover_tests(ki_server_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 120)

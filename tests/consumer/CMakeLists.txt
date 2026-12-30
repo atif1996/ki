@@ -14,4 +14,4 @@ set(CMAKE_CXX_MODULE_STD ON)
 find_package(ki CONFIG REQUIRED)
 
 add_executable(consumer main.cpp)
-target_link_libraries(consumer PRIVATE ki::ki ki::log ki::test)
+target_link_libraries(consumer PRIVATE ki::ki ki::access_log ki::log ki::test)

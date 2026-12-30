@@ -45,6 +45,8 @@ chi has no part in these; it runs on Go's server.
 | Handler that blocks or computes for long | The scheduler keeps other goroutines running | Holds up the connections waiting for its thread, unless it moves the work to an `asio::thread_pool` | Coroutines need no scheduler of ki's own. A handler that forgets slows down others; see [ADR 0004](adr/0004-serving-connections.md) | REQ-KISERVE-029 |
 | Missing content type | Guessed from the first bytes of the body | A body cannot be sent without a type | A guess can turn an upload into a page that runs. Every handler must state a type | REQ-KISERVE-033 |
 | Malformed content type | Sent as it is | A type without a subtype, such as `html`, is refused, and nothing is sent | A client that cannot read the type may guess it. A mistake shows as a 500 | REQ-KISERVE-034 |
+| Request ID | chi's `RequestID` takes any `X-Request-Id` | One that is repeated, over 128 characters or has unusual characters is replaced | A client cannot fill or confuse the logs. IDs from systems that use other characters are lost | REQ-KISERVE-040 |
+| Access log | chi's `Logger` logs the query, and the status the handler set | The query is left out, and the status and size are what was sent, or 0 if nothing was | Secrets in a query do not reach the log. Refused requests are in neither | REQ-KISERVE-041 |
 | Invalid response header | A line break in a value becomes a space, and a header with an invalid name is left out | Setting the headers fails and changes nothing | A mistake is not hidden. The handler must check the result | REQ-KISERVE-036 |
 
 ## Files
@@ -67,4 +69,4 @@ chi has no part in these; it runs on Go's server.
 - `multipart/form-data`, which browsers use to upload files.
 - Trailers. Those of a request are checked against the limits and dropped, and a response cannot have any.
 - Taking over a connection (`Hijacker`), and so WebSockets.
-- Most of chi's middleware. ki has time and body limits; [PLAN.md](PLAN.md) lists what is planned.
+- Most of chi's middleware. ki has time and body limits, request IDs and an access log; [PLAN.md](PLAN.md) lists what is planned.

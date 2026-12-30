@@ -20,8 +20,9 @@ struct Recorded {
     std::exception_ptr exception{};  // NOLINT(bugprone-throw-keyword-missing): a member, not a forgotten throw
 };
 
-// make_request returns a request with an in-memory body, for use with Recorder.
-Request make_request(std::string method, std::string target, Headers headers = {}, std::string body = {});
+// make_request returns a request with an in-memory body, for use with Recorder. peer is what Request::peer returns.
+Request make_request(std::string method, std::string target, Headers headers = {}, std::string body = {},
+                     const asio::ip::tcp::endpoint& peer = {});
 
 // Recorder runs a handler without a socket, like Go's httptest.ResponseRecorder.
 class Recorder {

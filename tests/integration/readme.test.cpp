@@ -5,6 +5,8 @@
 
 import std;
 import ki;
+import ki.access_log;
+import ki.log;
 import ki.test;
 import ki.testing.server;
 
@@ -256,4 +258,32 @@ TEST_CASE("README: the server answers until it is told to stop") {
     REQUIRE(hello == "hello ada");
     REQUIRE(report == "report");
     REQUIRE(code == 0);
+}
+
+namespace {
+
+// --- README access log example begins ---
+ki::Router logged_router(const ki::log::Logger& logger) {
+    ki::Router router;
+    router.use({ki::request_id(), ki::access_log(logger)});  // first, so that they cover everything after them
+    router.get("/whoami", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
+        co_return co_await res.text(std::format("{} {}", req.id(), req.peer().address().to_string()));
+    });
+    return router;
+}
+// --- README access log example ends ---
+
+}  // namespace
+
+TEST_CASE("the README access log example logs a request", "[REQ-KISERVE-041]") {
+    std::string log;
+    const ki::log::Logger logger{std::make_shared<ki::log::JsonSink>([&log](std::string_view line) {
+        log += line;
+        return std::error_code{};
+    })};
+    auto request = ki::test::make_request("GET", "/whoami", {{"X-Request-Id", "abc"}}, {},
+                                          {asio::ip::make_address("10.0.0.5"), 4000});
+    REQUIRE(ki::test::Recorder::run(logged_router(logger), request).body == "abc 10.0.0.5");
+    REQUIRE(log.contains(R"("method":"GET","path":"/whoami","route":"/whoami","status":200,"bytes":12,)"));
+    REQUIRE(log.contains(R"("request_id":"abc","peer":"10.0.0.5"})"));
 }

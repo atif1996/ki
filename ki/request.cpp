@@ -17,8 +17,13 @@ std::uint64_t declared_length(const Headers& headers) noexcept {
 
 }  // namespace
 
-Request::Request(std::string method, std::string target, Headers headers, std::unique_ptr<detail::BodySource> body)
-    : method_{std::move(method)}, target_{std::move(target)}, headers_{std::move(headers)}, body_{std::move(body)} {
+Request::Request(std::string method, std::string target, Headers headers, std::unique_ptr<detail::BodySource> body,
+                 asio::ip::tcp::endpoint peer)
+    : method_{std::move(method)},
+      target_{std::move(target)},
+      peer_{std::move(peer)},
+      headers_{std::move(headers)},
+      body_{std::move(body)} {
     if (auto parsed = url::parse_target(method_, target_)) {
         form_ = parsed->form;
         raw_path_ = parsed->path;

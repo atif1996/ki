@@ -51,6 +51,7 @@ ki_add_library(ki
     query.ixx
     redirect.ixx
     request.ixx
+    request_id.ixx
     response.ixx
     route_context.ixx
     router.ixx
@@ -74,6 +75,7 @@ ki_add_library(ki
     query.cpp
     redirect.cpp
     request.cpp
+    request_id.cpp
     response.cpp
     route_context.cpp
     router.cpp
@@ -86,6 +88,7 @@ ki_add_library(ki
     files.test.cpp
     http/url.test.cpp
     query.test.cpp
+    request_id.test.cpp
     response.test.cpp
     timeout.test.cpp
     version.test.cpp
@@ -134,4 +137,5 @@ if(WIN32)
 endif()
 
 add_subdirectory(log)
+add_subdirectory(access_log)
 add_subdirectory(test)

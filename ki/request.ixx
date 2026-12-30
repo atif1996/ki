@@ -26,8 +26,8 @@ struct ParsedForm {
 // Request is one HTTP request as seen by handlers and middleware.
 class Request {
 public:
-    Request(std::string method, std::string target, Headers headers = {},
-            std::unique_ptr<detail::BodySource> body = {});
+    Request(std::string method, std::string target, Headers headers = {}, std::unique_ptr<detail::BodySource> body = {},
+            asio::ip::tcp::endpoint peer = {});
 
     [[nodiscard]] std::string_view method() const noexcept { return method_; }
     // target is the request target as received, including any query.
@@ -46,6 +46,14 @@ public:
     [[nodiscard]] std::string_view raw_query() const noexcept { return raw_query_; }
     // authority is the host and port in the target. It is empty for a target such as "/path".
     [[nodiscard]] std::string_view authority() const noexcept { return authority_; }
+
+    // peer returns the address and port of the connected client. Behind a proxy that is the proxy, not the user. An
+    // IPv4 client of an IPv6 listener has an IPv4-mapped address.
+    [[nodiscard]] const asio::ip::tcp::endpoint& peer() const noexcept { return peer_; }
+
+    // id returns the request's ID, or an empty string if neither ki::request_id nor set_id gave it one.
+    [[nodiscard]] std::string_view id() const noexcept { return id_; }
+    void set_id(std::string id) noexcept { id_ = std::move(id); }
 
     // query returns the decoded query parameters. query_error returns the first malformed pair, if any; query leaves
     // those out.
@@ -114,6 +122,8 @@ private:
     std::string raw_path_{};
     std::string raw_query_{};
     std::string authority_{};
+    asio::ip::tcp::endpoint peer_{};
+    std::string id_{};
     std::optional<Error> target_error_{};
     std::optional<std::string> decoded_path_{};
     mutable std::optional<ParsedQuery> query_;

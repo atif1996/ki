@@ -296,3 +296,32 @@ A handler shall be able to run blocking work on an `asio::thread_pool` and wait 
 served. A cancelled handler shall not end before work it started has stopped using its request.
 
 **Verification:** test.
+
+## Identifying and logging requests
+
+### REQ-KISERVE-039 — Address of the connected client
+
+ki shall give a handler the IP address and port of the client that made the connection, whatever the request's headers
+say.
+
+**Verification:** test.
+**Notes:** Behind a proxy this is the proxy's address. The user's address needs proxies the application trusts: issue #36.
+
+### REQ-KISERVE-040 — Request ID
+
+When the application asks for request IDs, ki shall give each request the ID in its `X-Request-Id` header. If the header
+is missing, repeated, longer than 128 characters or has characters other than ASCII letters, digits and `-_.:/+=@`, ki
+shall make an ID that no other request has.
+
+**Verification:** test.
+**Notes:** Reusing the header follows a request across services. The limits keep a client from filling logs, or confusing what reads them.
+
+### REQ-KISERVE-041 — Access log
+
+When the application asks for an access log, ki shall write one record for each request that reaches it, also when the
+request fails, times out or is cancelled. The record shall hold the method, path, route pattern, status and body size
+sent, duration, request ID, the address of the connected client and, if the request was cancelled, why. It shall not
+hold the query. Control characters that the client sent shall appear escaped.
+
+**Verification:** test.
+**Notes:** Requests that ki refuses before any handler runs, such as malformed ones, have no record.
