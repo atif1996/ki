@@ -54,7 +54,8 @@ Some mistakes give no warning:
 |---|---|---|
 | `client` is an address of CloudFront | `proxies` is lower than the number of your own proxies | Count CloudFront too |
 | `client` is the public address of a Google Cloud load balancer | It adds two addresses | Set `.proxies = 2` |
-| `client` is empty for every request | `proxies` is higher than the number of your own proxies, or the proxy does not add `X-Forwarded-For` or adds a port to it | Correct the number, or the proxy's settings |
+| `client` is empty, and is `1.2.3.4` in the check below | `proxies` is too high. **Anyone can forge their address** | Lower it to what your own proxies add |
+| `client` is empty for every request, also in the check below | The proxy does not add `X-Forwarded-For`, or adds a port to it | Correct the proxy's settings |
 | `client` is whatever a client sends in the header | Clients can reach ki without the proxy, or the proxy does not append | Close the other way in, and set the proxy to append |
 | `require_https` answers 403 to everyone | `client_address` is not set, or the proxy does not send `X-Forwarded-Proto` | Set them |
 

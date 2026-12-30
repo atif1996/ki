@@ -94,8 +94,10 @@ TEST_CASE("the recorder logs what a server would have sent", "[REQ-KISERVE-041]"
     run([](ki::Request&, ki::Response& res) -> Task {
         auto out = res.writer(ki::Status::created, ki::mime::text);
         (void)co_await out.write("part");
-        (void)co_await out.flush();
-        throw std::runtime_error("oops");
+        if (co_await out.flush()) {
+            throw std::runtime_error("oops");
+        }
+        co_return ki::Result{};
     });
     REQUIRE(log.has("status=201 bytes=4 "));
     run(hello, "HEAD");
