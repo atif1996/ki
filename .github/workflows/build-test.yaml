@@ -80,11 +80,17 @@ jobs:
       - name: Package and build the consumer project
         run: conan create . -s compiler.cppstd=23 -o "&:shared=$SHARED" --build=missing
       - name: Plain CMake consumers
+        # With the compiler ki was built with, because a program's modules must all come from one compiler.
         run: |
-          # Single-config generators put the generators under the build type; multi-config ones (MSVC) do not.
           deps=build/Release/generators
-          [ -d "$deps" ] || deps=build/generators
-          python scripts/ci_checks.py consumers --deps "$deps" $([ "$SHARED" = True ] && echo --shared)
+          if [ "$RUNNER_OS" = Windows ]; then
+            export CC=cl CXX=cl
+            cmd //c "$(cygpath -w "$deps/conanvcvars.bat") && python scripts/ci_checks.py consumers --deps $deps"
+          else
+            cc="${{ matrix.config.cc }}" cxx="${{ matrix.config.cxx }}"
+            export CC="${cc:-$KI_CC}" CXX="${cxx:-$KI_CXX}"
+            python scripts/ci_checks.py consumers --deps "$deps" $([ "$SHARED" = True ] && echo --shared)
+          fi
 
   # With Clang: GCC 15 crashes when it compiles `std` with these flags.
   sanitizers:
