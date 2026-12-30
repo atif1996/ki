@@ -18,6 +18,7 @@ jobs:
     permissions:
       contents: read
       actions: read  # to find main's coverage
+      pull-requests: write  # to comment with the coverage
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +43,8 @@ jobs:
       COVERAGE: ${{ matrix.config.name == 'linux-clang-21' && matrix.linkage == 'shared' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # keeps the token that can write to pull requests from what the build runs
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -106,6 +109,17 @@ jobs:
         with:
           name: ${{ github.ref == 'refs/heads/main' && 'coverage-main' || 'coverage' }}
           path: coverage/
+      # Pull requests from forks and Dependabot get a read-only token; their coverage is in the run's summary.
+      - name: Comment with the coverage
+        if: >-
+          env.COVERAGE == 'true' && github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true  # the comment only informs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh pr comment ${{ github.event.pull_request.number }} --repo "$GITHUB_REPOSITORY"
+          --edit-last --create-if-none --body-file coverage/coverage.md
       - name: Package and build the consumer project
         run: conan create . -s compiler.cppstd=23 -o "&:shared=$SHARED" --build=missing
       - name: Plain CMake consumers
@@ -244,33 +258,7 @@ jobs:
           cmake --build --preset vcpkg-release
           ctest --preset vcpkg-release
 
-  # Apart from the build job, so that the job that may write to the pull request runs none of its code. Pull requests
-  # from forks and Dependabot cannot be given that right; theirs is in the run's summary. Not in needs below, because it
-  # is skipped for them and on main.
-  coverage-comment:
-    if: >-
-      !cancelled() && github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
-      && github.event.pull_request.head.repo.full_name == github.repository
-    needs: build
-    runs-on: ubuntu-26.04
-    permissions:
-      pull-requests: write
-    steps:
-      - uses: actions/download-artifact@v8
-        id: coverage
-        continue-on-error: true  # there is none if the tests failed
-        with:
-          name: coverage
-      - name: Write or update the comment
-        if: steps.coverage.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >
-          gh pr comment ${{ github.event.pull_request.number }} --repo "$GITHUB_REPOSITORY"
-          --edit-last --create-if-none --body-file coverage.md
-
-  # Branch protection requires this one check by its job name. Every job but coverage-comment
-  # belongs in needs.
+  # Branch protection requires this one check by its job name. Every other job belongs in needs.
   build-and-test:
     if: always()  # a skipped check would count as passed
     needs: [build, modules, sanitizers, threads-and-fuzzing, checks, vcpkg]
