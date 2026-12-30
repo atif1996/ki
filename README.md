@@ -175,8 +175,7 @@ length or chunks say, and the application that the data is whole.
 
 `req.context()` works as Go's `context.Context`. Work is cancelled when the client leaves or stalls, a time limit
 passes or the server stops: what the handler awaits then fails with an error equal to
-`std::errc::operation_canceled`. Do not compare with `asio::error::operation_aborted`: ki's own operations fail with a
-different copy of it when ki is a Windows DLL. A handler that changes data must leave it consistent when it is cancelled.
+`std::errc::operation_canceled`. A handler that changes data must leave it consistent when it is cancelled.
 
 | Go | ki |
 |---|---|
@@ -268,7 +267,7 @@ conan build . -s compiler.cppstd=23 -o "&:shared=True" --build=missing
 ```
 
 `conan build` configures, builds and runs the test suite. Development builds are shared to prove the
-library's exports and transitive linking; consumers get a static library by default. Add
+library's exports and transitive linking; consumers get a static library by default. Windows supports only static, so leave out `shared` there. Add
 `-c user.project:werror=True` to treat warnings as errors, as CI does.
 
 To work with CMake directly after `conan install`, use the presets Conan generates:

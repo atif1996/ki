@@ -17,7 +17,6 @@ bool is_cancellation(const std::exception_ptr& exception) {
     try {
         std::rethrow_exception(exception);
     } catch (const std::system_error& e) {
-        // Not asio::error::operation_aborted: on Windows its category differs between ki's DLL and the application.
         return e.code() == std::errc::operation_canceled;
     } catch (...) {
         return false;

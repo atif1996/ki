@@ -8,7 +8,8 @@ How an application gets ki and links it.
 ### REQ-KIBLD-020 — Use through import
 
 An application shall be able to use every public ki library through `import`, without including a header of ki or Asio,
-from an installed ki, from its Conan package and as a CMake subproject, with ki built static or shared.
+from an installed ki, from its Conan package and as a CMake subproject, with ki built static or, except on Windows,
+shared.
 
 **Verification:** test: CI builds and runs tests/consumer each way.
 

@@ -46,7 +46,6 @@ function(ki_add_library name)
   set_target_properties(${target} PROPERTIES
     EXPORT_NAME ${name}
     POSITION_INDEPENDENT_CODE ON
-    WINDOWS_EXPORT_ALL_SYMBOLS ON
     # An installed shared library finds the other ki libraries next to it.
     INSTALL_RPATH "$<IF:$<PLATFORM_ID:Darwin>,@loader_path,$ORIGIN>"
     VERSION ${PROJECT_VERSION}

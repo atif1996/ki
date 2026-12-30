@@ -59,7 +59,7 @@ internally. The guarantee is that ki never *throws* for expected conditions, not
 | Router lifetime | Routes are registered before serving; the router is frozen when the server starts and later registration returns an error. Matching is lock-free. |
 | Build | CMake 4.4, presets, Ninja, target-based, `FILE_SET CXX_MODULES`, installed `ki-config.cmake`. |
 | Packaging | Conan 2 primary (verified locally), vcpkg manifest secondary (verified in CI). CMake uses only `find_package`. |
-| Linkage | Dev builds and CI build **shared** to prove exports and transitive linking; CI also builds static. Consumers default to **static**. Unit tests link the same shared libraries as everything else, so they exercise the exports too; private modules are object libraries that the tests link directly. |
+| Linkage | Dev builds and CI build **shared** to prove exports and transitive linking; CI also builds static. Consumers default to **static**. Windows supports only static. Unit tests link the same shared libraries as everything else, so they exercise the exports too; private modules are object libraries that the tests link directly. |
 | Request and Response | Concrete classes, not interfaces. The transport (HTTP/1.1 connection, test recorder, later HTTP/2) sits behind `ki::detail::ResponseTransport` / `BodySource`. Response always tracks status, bytes written and state, so middleware never wraps it. |
 | Handler type | `std::function<asio::awaitable<Result>(Request&, Response&)>`. `std::move_only_function` was planned but libc++ does not ship it yet; handlers needing move-only state hold it through `std::shared_ptr`. Revisit when libc++ ships it. |
 | Request values | `ki::ContextKey<T>` identified by name (works across shared libraries, may be declared `inline` in a module), with a compile-time type fingerprint so a name reused with another type reads as absent. Accessed through `req.set` / `get` / `value_or` / `with`. |
@@ -129,7 +129,7 @@ Deliverables: CMake target and install/export, presets, Conan recipe and its pac
 | T0.1 | Dev build: `conan install . -s compiler.cppstd=23 --build=missing -o "ki/*:shared=True"`, `cmake --preset conan-debug`, build, `ctest` (Debug and Release) | Builds warning-free, all tests pass | Local, L M W |
 | T0.2 | Toolchain smoke tests | (a) `std::expected` usable; (b) an Asio coroutine awaits a timer with `as_tuple` and receives an error code, no exception; (c) llhttp parses two pipelined requests from one buffer and reports 2 completed messages | Local, L M W |
 | T0.3 | `conan create . -s compiler.cppstd=23 --build=missing` | Package builds, its tests run, `tests/consumer` links `ki::ki` and prints a version equal to `ki::version_string` | Local, L M W |
-| T0.4 | T0.3 with `-o "ki/*:shared=True"` | Consumer calls `ki::version()` from the shared library (on Windows: through the DLL export) | Local, L M W |
+| T0.4 | T0.3 with `-o "ki/*:shared=True"` | Consumer calls `ki::version()` from the shared library | Local, L M |
 | T0.5 | `cmake --install` to a temporary prefix, then build `tests/consumer` with only `CMAKE_PREFIX_PATH` | `find_package(ki)` resolves asio and RE2 transitively; consumer builds and runs | Local, L |
 | T0.6 | vcpkg: `cmake --preset vcpkg-release`, build, `ctest` | Dependencies resolve from the pinned baseline; tests pass | L |
 | T0.7 | Subproject: a consumer uses `add_subdirectory(ki)` | `ki::ki` works; ki's tests are not built | Local |
@@ -139,7 +139,7 @@ Deliverables: CMake target and install/export, presets, Conan recipe and its pac
 | T0.12 | No private dependencies leak | Installed `ki-config.cmake`, the Conan package and `vcpkg.json` reference no libpq/SQL dependency; Glaze and prometheus-cpp appear only when their options are on; civetweb and `prometheus-cpp::pull` never appear | Local, L |
 | T0.13 | Policy gates | The `throw` grep gate and clang-tidy run clean | Local, L |
 | T0.14 | Clean tree | `git status` is clean after every build above | Local |
-| T0.15 | CI matrix | Green on L, M, W in shared and static | L M W |
+| T0.15 | CI matrix | Green on L and M in shared and static, and on W in static | L M W |
 
 Done when: T0.1–T0.5, T0.7–T0.14 pass locally, and T0.6, T0.15 pass in CI (or are recorded as
 blocked on a missing remote).

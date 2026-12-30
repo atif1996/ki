@@ -26,11 +26,12 @@ jobs:
           - { name: macos, os: macos-26, brew: llvm }
           - { name: windows-msvc, os: windows-2025 }
         linkage: [static, shared]
-        # macOS is a developer platform: it builds after merging, not on every pull request commit.
+        # macOS is a developer platform: it builds after merging, not on every pull request commit. Windows supports
+        # only static libraries.
         exclude: >-
           ${{ github.event_name == 'pull_request'
-          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "brew": "llvm"} }]')
-          || fromJSON('[]') }}
+          && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "brew": "llvm"}}, {"config": {"name": "windows-msvc", "os": "windows-2025"}, "linkage": "shared"}]')
+          || fromJSON('[{"config": {"name": "windows-msvc", "os": "windows-2025"}, "linkage": "shared"}]') }}
     defaults:
       run:
         shell: bash

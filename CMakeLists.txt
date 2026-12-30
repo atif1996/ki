@@ -32,6 +32,10 @@ if(NOT CMAKE_GENERATOR MATCHES "^Ninja")
   message(FATAL_ERROR "ki: use the Ninja generator; ${CMAKE_GENERATOR} cannot build modules")
 endif()
 
+if(WIN32 AND BUILD_SHARED_LIBS)
+  message(FATAL_ERROR "ki: only static libraries are supported on Windows; set BUILD_SHARED_LIBS to OFF")
+endif()
+
 if(KI_BUILD_FUZZERS)
   # For every target, because modules compiled with different sanitizers cannot be used together.
   add_compile_options(-g -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined)
@@ -40,8 +44,6 @@ endif()
 
 if(PROJECT_IS_TOP_LEVEL)
   set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-  # Shared-library tests on Windows find the DLLs only when they sit next to the executables.
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 endif()
 
 if(KI_CLANG_TIDY)

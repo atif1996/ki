@@ -51,8 +51,9 @@ struct ServerState {
 // a request that has fully arrived, the same read notices the client leaving or takes in the next request.
 class Connection : public std::enable_shared_from_this<Connection> {
 public:
-    // Defined here because GCC 15 crashes on a constructor that sets Asio members in another file.
-    Connection(std::shared_ptr<ServerState> server, asio::ip::tcp::socket socket, std::uint64_t id)
+    // Defined here because GCC 15 crashes on a constructor that sets Asio members in another file. Inline because
+    // Visual Studio's linker does not find it otherwise.
+    inline Connection(std::shared_ptr<ServerState> server, asio::ip::tcp::socket socket, std::uint64_t id)
         : server_{std::move(server)},
           socket_{std::move(socket)},
           id_{id},
