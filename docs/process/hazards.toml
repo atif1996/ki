@@ -28,13 +28,3 @@ A handler is cancelled because its client left or stalled, its time ran out or t
 '''
 controls = ["REQ-KISERVE-016", "REQ-KISERVE-019", "REQ-KISERVE-020", "REQ-KISERVE-021", "REQ-KISERVE-022", "REQ-KISERVE-023"]
 labeling = "a handler must leave its data consistent when what it awaits is cancelled"
-
-[HAZ-KISERVE-003]
-hazard = "Data exposure through a served folder"
-cause = '''
-A file not meant to be published is in the folder, or a request names or links to a file outside it
-'''
-controls = ["REQ-KISERVE-025", "REQ-KISERVE-038"]
-labeling = '''
-every file whose name does not start with a dot is sent, so secrets must be kept elsewhere; a folder in which someone not trusted can create links must not be served
-'''
