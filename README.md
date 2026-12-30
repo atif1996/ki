@@ -166,12 +166,15 @@ A body always has a content type, because a writer cannot be had without one. Go
 turn what a user uploaded into a page that runs. For a response without a body, call `res.write_header(status)`.
 `res.set_content_type(type)` states a type when there is no body to send, as for `HEAD`.
 
+A response can be cut short, for example when a handler fails after it started. A client must check that it ended as its
+length or chunks say, and the application that the data is whole.
+
 ### Time limits and cancellation
 
 `req.context()` works as Go's `context.Context`. Work is cancelled when the client leaves or stalls, a time limit
 passes or the server stops: what the handler awaits then fails with an error equal to
 `std::errc::operation_canceled`. Do not compare with `asio::error::operation_aborted`: ki's own operations fail with a
-different copy of it when ki is a Windows DLL.
+different copy of it when ki is a Windows DLL. A handler that changes data must leave it consistent when it is cancelled.
 
 | Go | ki |
 |---|---|
