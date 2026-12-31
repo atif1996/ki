@@ -406,6 +406,8 @@ python3 scripts/ci_checks.py consumers --deps build/Release/generators --shared
 CI measures how much of ki the tests run, and comments on each pull request with the share before and after it.
 `scripts/coverage.py` reads the measurement and writes the comment.
 
+Pull requests are built on Linux and Windows. Add the label `macos` to one to build it on macOS too.
+
 Each run on `main` keeps the test results of every platform for 90 days, as Catch2 XML in its `results-*` artifacts.
 
 ## License

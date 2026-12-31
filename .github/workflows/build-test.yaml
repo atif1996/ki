@@ -4,9 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
+
+# A push or a label on a pull request replaces its earlier run. Other runs have a group of their own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CTEST_OUTPUT_ON_FAILURE: 1
@@ -30,10 +36,10 @@ jobs:
           - { name: macos, os: macos-26, brew: llvm }
           - { name: windows-msvc, os: windows-2025 }
         linkage: [static, shared]
-        # macOS is a developer platform: it builds after merging, not on every pull request commit. Windows supports
-        # only static libraries.
+        # macOS is a developer platform: it builds after merging, and on pull requests with the label `macos`.
+        # Windows supports only static libraries.
         exclude: >-
-          ${{ github.event_name == 'pull_request'
+          ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'macos')
           && fromJSON('[{"config": {"name": "macos", "os": "macos-26", "brew": "llvm"}}, {"config": {"name": "windows-msvc", "os": "windows-2025"}, "linkage": "shared"}]')
           || fromJSON('[{"config": {"name": "windows-msvc", "os": "windows-2025"}, "linkage": "shared"}]') }}
     defaults:
