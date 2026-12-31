@@ -161,6 +161,55 @@ TEST_CASE("the access log covers requests whose client leaves or stalls", "[REQ-
     REQUIRE(line.contains(" status=0 bytes=0 "));
 }
 
+TEST_CASE("the access log says why the request was cancelled, not an earlier part of it", "[REQ-KISERVE-041]") {
+    Log log;
+    std::atomic<bool> fell_back = false;
+    TestServer server{ki::access_log(log.logger)([&](Request& req, Response& res) -> Task {
+        (void)co_await ki::timeout(10ms)(wait)(req, res);
+        fell_back = true;
+        co_return co_await wait(req, res);
+    })};
+    Client client{server.endpoint};
+    client.send(get("/"));
+    REQUIRE(eventually([&] { return fell_back.load(); }));
+    client.close();
+    REQUIRE(log.next().contains(" cancelled=client_left "));
+}
+
+TEST_CASE("the access log covers clients that stall after the handler has returned", "[REQ-KISERVE-041]") {
+    Log log;
+    // More than the system accepts from a client that does not read.
+    const std::string big(std::size_t{64} << 20U, 'x');
+    ki::Router router;
+    router.use({ki::access_log(log.logger)});
+    router.get("/head", [&](Request&, Response& res) -> Task {
+        auto headers = res.headers();
+        (void)headers.set("X-Big", big);
+        (void)res.set_headers(std::move(headers));
+        co_return co_await res.text("hi");
+    });
+    router.get("/error", [&](Request&, Response&) -> Task {
+        co_return std::unexpected(ki::Error{.status = ki::Status::conflict, .message = big});
+    });
+    TestServer server{router, {.stall_timeout = 100ms}};
+    for (const auto* path : {"/head", "/error"}) {
+        CAPTURE(path);
+        Client client{server.endpoint};
+        client.send(get(path));
+        REQUIRE(log.next().contains(" cancelled=client_stalled "));
+    }
+}
+
+TEST_CASE("a client that leaves once it has its response did not cancel the request", "[REQ-KISERVE-041]") {
+    Log log;
+    TestServer server{
+        ki::access_log(log.logger)([](Request&, Response& res) -> Task { co_return co_await res.text("hi"); })};
+    for (int i = 0; i < 500; ++i) {
+        REQUIRE(Client{server.endpoint}.request(get("/")).status == 200);
+        REQUIRE_FALSE(log.next().contains("cancelled"));
+    }
+}
+
 TEST_CASE("the access log covers requests that end with the executor", "[REQ-KISERVE-041]") {
     Log log;
     bool started = false;

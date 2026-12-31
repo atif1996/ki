@@ -212,10 +212,10 @@ private:
 
 namespace detail {
 
-// RequestCause gives why a request, or a part of it under ki::timeout that has ended, was cancelled.
+// RequestCause gives why a request was cancelled or, if it was not, why the first part of it under ki::timeout was.
 struct RequestCause {
     [[nodiscard]] static std::optional<CancelCause> of(const Context& context) noexcept {
-        return context.ended_cause_ ? context.ended_cause_ : context.cause();
+        return context.cause() ? context.cause() : context.ended_cause_;
     }
 };
 

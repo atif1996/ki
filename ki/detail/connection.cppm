@@ -111,8 +111,9 @@ private:
     asio::awaitable<bool> read_head();
     asio::awaitable<Next> serve_request();
     void find_client(Request& request);
-    // answer replies with error in place of what the handler had prepared.
-    asio::awaitable<Next> answer(const RequestHead& head, const Headers& prepared, const Error& error, bool keep_alive,
+    // answer replies with error in place of what the handler had prepared, and reports whether that was sent. It clears
+    // keep_alive if the connection must close.
+    asio::awaitable<bool> answer(const RequestHead& head, const Headers& prepared, const Error& error, bool& keep_alive,
                                  Sent& on_wire);
     asio::awaitable<void> refuse(Status status);
     asio::awaitable<void> close();
@@ -171,6 +172,7 @@ private:
     bool idle_ = true;
     bool client_left_ = false;
     std::optional<std::reference_wrapper<Context>> context_{};  // the current request's, while its handler runs
+    std::optional<CancelCause> late_cause_{};  // what stopped the connection after the handler returned
     asio::cancellation_signal cancel_{};
 };
 

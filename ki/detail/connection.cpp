@@ -357,6 +357,13 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
     context_ = request.context();
     auto ended = co_await run_cancellable(server_->handler, request, response, cancel_);
     context_.reset();
+    late_cause_.reset();
+    // Only for a response that was not sent: a client may leave as soon as it has all of it.
+    const auto record_late_cause = [&] {
+        if (late_cause_) {
+            request.context().cancel(*late_cause_);
+        }
+    };
 
     if (ended.exception) {
         std::string what = "the handler threw an exception";
@@ -371,6 +378,9 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
         keep_alive = false;
     } else if (ended.result) {
         ended.result = co_await response.finish();
+        if (!ended.result) {
+            record_late_cause();
+        }
     }
     if (!ended.result && !ended.exception) {
         // What a client did to its own request is not news, unless it cut a response short by stalling.
@@ -388,7 +398,11 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
         if (sent) {
             co_return Next::close;
         }
-        co_return co_await answer(head, response.headers(), ended.result.error(), keep_alive, on_wire);
+        if (!co_await answer(head, response.headers(), ended.result.error(), keep_alive, on_wire)) {
+            record_late_cause();
+            co_return Next::close;
+        }
+        co_return keep_alive ? Next::request : Next::close;
     }
     co_return keep_alive && !client_left_ ? Next::request : Next::close;
 }
@@ -413,8 +427,8 @@ void Connection::find_client(Request& request) {
                                             plain(peer).to_string(), why)});
 }
 
-asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, const Headers& prepared,
-                                                     const Error& error, bool keep_alive, Sent& on_wire) {
+asio::awaitable<bool> Connection::answer(const RequestHead& head, const Headers& prepared, const Error& error,
+                                         bool& keep_alive, Sent& on_wire) {
     bool sent = false;
     Response response{std::make_unique<Writer>(*this, head.method == "HEAD", keep_alive, sent, on_wire)};
     // Headers from middleware still apply, but not those that described the response being replaced.
@@ -433,10 +447,7 @@ asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, co
     (void)headers.set("X-Content-Type-Options", "nosniff");
     (void)response.set_headers(std::move(headers));
     auto out = response.writer(error_status(error.status), mime::text);
-    if (!co_await out.write(error_body(error)) || !co_await response.finish()) {
-        co_return Next::close;
-    }
-    co_return keep_alive ? Next::request : Next::close;
+    co_return co_await out.write(error_body(error)) && co_await response.finish();
 }
 
 asio::awaitable<void> Connection::refuse(Status status) {
@@ -618,6 +629,8 @@ void Connection::cancel_request(CancelCause cause) {
     if (context_) {
         context_->get().cancel(cause);
         cancel_.emit(asio::cancellation_type::terminal);
+    } else if (!late_cause_) {
+        late_cause_ = cause;
     }
 }
 
