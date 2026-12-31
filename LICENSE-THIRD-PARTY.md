@@ -9,7 +9,8 @@ https://github.com/go-chi/chi
 
 - `ki/detail/tree.cppm`, `ki/detail/tree.cpp`: the routing tree, a port of chi's `tree.go`
 - `ki/router.ixx`, `ki/router.cpp`, `ki/route_context.ixx`: chi's `Mux` and `Context`
-- `tests/conformance/chi_mux.test.cpp`, `tests/conformance/chi_tree.test.cpp`: chi's tests
+- `tests/conformance/chi_mux.test.cpp`, `tests/conformance/chi_tree.test.cpp`,
+  `ki/detail/client_address.test.cpp`: chi's tests
 
 ```
 Copyright (c) 2015-present Peter Kieltyka (https://github.com/pkieltyka), Google Inc.

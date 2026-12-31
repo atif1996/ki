@@ -3,6 +3,7 @@ module ki:detail.connection;
 
 import std;
 import ki.asio;
+import ki.detail.client_address;
 import ki.detail.http1_parser;
 import :request;
 import :response;
@@ -28,6 +29,9 @@ struct ServerState {
     // registration_errors, when set, returns the errors that keep the server from listening.
     std::function<std::vector<Error>()> registration_errors{};
     std::atomic<bool> stopping = false;
+    ProxyTrust trust{};
+    std::optional<Error> invalid_option{};
+    std::atomic<bool> warned_of_proxy = false;
 
     std::mutex mutex{};
     std::uint64_t next_id = 0;
@@ -45,14 +49,34 @@ struct ServerState {
     }
 };
 
+// Progress adds what the system accepts of one write to what was sent of the response, as it happens, because the
+// executor can end the write at any time.
+struct Progress {
+    Sent& sent;
+    Status status;
+    std::size_t framing_left;  // the head and chunk size, which come before the body
+    std::size_t body_left;
+
+    void add(std::size_t n) {
+        sent.status = status;
+        const auto framing = std::min(n, framing_left);
+        framing_left -= framing;
+        const auto body = std::min(n - framing, body_left);
+        body_left -= body;
+        sent.body_bytes += body;
+    }
+};
+
 // Connection serves the requests of one client in turn. Everything in it runs on the socket's strand.
 class Connection : public std::enable_shared_from_this<Connection> {
 public:
     // Defined here because GCC 15 crashes on a constructor that sets Asio members in another file. Inline because
     // Visual Studio's linker does not find it otherwise.
-    inline Connection(std::shared_ptr<ServerState> server, asio::ip::tcp::socket socket, std::uint64_t id)
+    inline Connection(std::shared_ptr<ServerState> server, asio::ip::tcp::socket socket, asio::ip::tcp::endpoint peer,
+                      std::uint64_t id)
         : server_{std::move(server)},
           socket_{std::move(socket)},
+          peer_{std::move(peer)},
           id_{id},
           parser_{{.max_header_bytes = server_->options.max_header_bytes,
                    .max_header_count = server_->options.max_header_count,
@@ -86,8 +110,11 @@ private:
     // read_head waits for the next request's head, and is false when the connection should end instead.
     asio::awaitable<bool> read_head();
     asio::awaitable<Next> serve_request();
-    // answer replies with error in place of what the handler had prepared.
-    asio::awaitable<Next> answer(const RequestHead& head, const Headers& prepared, const Error& error, bool keep_alive);
+    void find_client(Request& request);
+    // answer replies with error in place of what the handler had prepared, and reports whether that was sent. It clears
+    // keep_alive if the connection must close.
+    asio::awaitable<bool> answer(const RequestHead& head, const Headers& prepared, const Error& error, bool& keep_alive,
+                                 Sent& on_wire);
     asio::awaitable<void> refuse(Status status);
     asio::awaitable<void> close();
 
@@ -107,7 +134,8 @@ private:
     [[nodiscard]] bool out_of_time() const;
     // must_stop is whether the current handler's writes should fail.
     asio::awaitable<bool> must_stop();
-    asio::awaitable<Result> write_all(std::span<asio::const_buffer> parts);
+    // write_all sends parts, and records in progress, if given, how much of them the system accepted.
+    asio::awaitable<Result> write_all(std::span<asio::const_buffer> parts, Progress* progress = nullptr);
 
     using Deadline = std::optional<std::chrono::steady_clock::time_point>;
     // set_deadline closes the connection unless deadline is moved or reset within limit.
@@ -118,6 +146,7 @@ private:
 
     std::shared_ptr<ServerState> server_;
     asio::ip::tcp::socket socket_;
+    asio::ip::tcp::endpoint peer_;
     std::uint64_t id_;
 
     Http1Parser parser_;
@@ -143,6 +172,7 @@ private:
     bool idle_ = true;
     bool client_left_ = false;
     std::optional<std::reference_wrapper<Context>> context_{};  // the current request's, while its handler runs
+    std::optional<CancelCause> late_cause_{};  // what stopped the connection after the handler returned
     asio::cancellation_signal cancel_{};
 };
 

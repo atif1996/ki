@@ -20,8 +20,8 @@ cert-manager), rotate them without restarts, and speak HTTP/2 and HTTP/3 to clie
 ki v1 serves plain HTTP/1.1 and is deployed behind a TLS-terminating proxy. In-process TLS is deferred.
 
 - **Trust only the proxy.** The client's address and the original scheme arrive in `X-Forwarded-For` and
-  `X-Forwarded-Proto`. ki reads them only from configured trusted proxies, through the `ClientIP`
-  middleware (Phase 3), never from arbitrary clients.
+  `X-Forwarded-Proto`. ki uses them only as `ServerOptions::client_address` allows: from listed
+  proxies, or from whoever connects if the application says that only its proxy can.
 - **`require_https` middleware.** Rejects a request unless a trusted proxy reports
   `X-Forwarded-Proto: https`, so routes such as those using Basic authentication never accept
   credentials sent over plain HTTP by the client.
@@ -53,7 +53,8 @@ Cons:
 - **Encryption in transit everywhere** (zero-trust or compliance requirements) depends on a service mesh
   or on in-process TLS arriving later.
 - **Trusted-proxy configuration matters.** A wrong trusted-proxy list would let clients forge their
-  address or scheme; the `ClientIP` tests, including chi's four security advisories, cover this.
+  address or scheme; the tests, including chi's four security advisories, cover the reading of it, and ki warns when
+  it is missing.
 
 Revisit when a deployment needs end-to-end TLS without a mesh, or ki needs to speak HTTP/2 directly to
 clients.

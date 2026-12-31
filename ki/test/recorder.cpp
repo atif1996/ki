@@ -62,11 +62,24 @@ asio::awaitable<Result> serve(const Handler& handler, Request& request, Response
     co_return result;
 }
 
+// sent_by_server returns what a server would have sent for out. It replaces the response of a handler that fails,
+// unless part of it was sent; Recorded does not show that.
+detail::Sent sent_by_server(const Recorded& out, bool is_head) {
+    const std::uint64_t body = is_head ? 0 : out.body.size();
+    const bool failed = out.exception || !out.result;
+    if (!failed || out.flushes > 0 || body > detail::whole_response) {
+        return {.status = out.status, .body_bytes = body};
+    }
+    const auto error = out.exception ? Error{} : out.result.error();
+    return {.status = detail::error_status(error.status), .body_bytes = is_head ? 0 : detail::error_body(error).size()};
+}
+
 }  // namespace
 
-Request make_request(std::string method, std::string target, Headers headers, std::string body) {
+Request make_request(std::string method, std::string target, Headers headers, std::string body,
+                     const asio::ip::tcp::endpoint& peer) {
     return Request{std::move(method), std::move(target), std::move(headers),
-                   std::make_unique<StringBody>(std::move(body))};
+                   std::make_unique<StringBody>(std::move(body)), peer};
 }
 
 Recorded Recorder::run(const Handler& handler, Request& request) { return run_impl(handler, request, std::nullopt); }
@@ -101,6 +114,7 @@ Recorded Recorder::run_impl(const Handler& handler, Request& request,
 
     out.state = response.state();
     out.bytes_written = response.bytes_written();
+    detail::ResponseEnd::run(response, sent_by_server(out, request.method() == "HEAD"));
     return out;
 }
 

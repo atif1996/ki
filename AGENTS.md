@@ -3,12 +3,13 @@
 ki is a chi-style router and Go `net/http`-style HTTP server for C++23 coroutines, built on standalone
 Asio and llhttp. Read [README.md](README.md) for use and building, and [docs/PLAN.md](docs/PLAN.md) for the
 design, the phases and the decisions; ADRs are in [docs/adr/](docs/adr/).
+For client addresses, `X-Forwarded-For` and load balancers, read [docs/behind-a-proxy.md](docs/behind-a-proxy.md).
 
 ## Layout
 
-- `ki/` is `ki::ki` (HTTP types and the router), `ki/log/` is `ki::log`, `ki/test/` is `ki::test`, `ki/http/` is
-  `ki::http` and `ki/asio/` is `ki::asio`. ki is C++ modules, without headers: interfaces (`.ixx`) and sources sit side
-  by side. `ki/detail/` is private and never installed.
+- `ki/` is `ki::ki` (HTTP types and the router), `ki/log/` is `ki::log`, `ki/access_log/` is `ki::access_log`,
+  `ki/test/` is `ki::test`, `ki/http/` is `ki::http` and `ki/asio/` is `ki::asio`. ki is C++ modules, without headers:
+  interfaces (`.ixx`) and sources sit side by side. `ki/detail/` is private and never installed.
 - Unit tests sit next to the code as `*.test.cpp`; `tests/conformance` holds the ported chi and Go router
   suites, `tests/integration` cross-library tests, `tests/consumer` a project built against the installed
   package.

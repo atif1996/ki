@@ -13,9 +13,6 @@ namespace {
 using asio::ip::tcp;
 constexpr auto checked = asio::as_tuple(asio::use_awaitable);
 
-// A response that ends within this many bytes is sent whole, with a Content-Length; a longer one of unknown length
-// is chunked.
-constexpr std::size_t whole_response = std::size_t{4} << 10U;
 // How long a closing connection goes on taking in what the client still sends. Closing at once would reset it, and
 // the client could lose the response telling it why.
 constexpr std::chrono::milliseconds linger_time{500};
@@ -61,6 +58,21 @@ bool has_token(const Headers& headers, std::string_view name, std::string_view t
     }
     return false;
 }
+
+// EndOfResponse runs a response's callbacks when the request's coroutine ends, also when the executor destroys it.
+class EndOfResponse {
+public:
+    EndOfResponse(Response& response, const Sent& sent) : response_{response}, sent_{sent} {}
+    EndOfResponse(const EndOfResponse&) = delete;
+    EndOfResponse& operator=(const EndOfResponse&) = delete;
+    EndOfResponse(EndOfResponse&&) = delete;
+    EndOfResponse& operator=(EndOfResponse&&) = delete;
+    ~EndOfResponse() { ResponseEnd::run(response_, sent_); }
+
+private:
+    Response& response_;
+    const Sent& sent_;
+};
 
 }  // namespace
 
@@ -113,8 +125,8 @@ private:
 // that it can say how long a short response is and an error can still replace it.
 class Connection::Writer final : public ResponseTransport {
 public:
-    Writer(Connection& connection, bool is_head, bool& keep_alive, bool& sent)
-        : c_{connection}, is_head_{is_head}, keep_alive_{keep_alive}, sent_{sent} {}
+    Writer(Connection& connection, bool is_head, bool& keep_alive, bool& sent, Sent& on_wire)
+        : c_{connection}, is_head_{is_head}, keep_alive_{keep_alive}, sent_{sent}, on_wire_{on_wire} {}
 
     asio::awaitable<Result> write_head(Status status, const Headers& headers) override {
         const auto code = static_cast<unsigned>(status);
@@ -205,7 +217,9 @@ private:
         std::array parts{asio::const_buffer{asio::buffer(head)}, asio::const_buffer{asio::buffer(chunk)},
                          asio::const_buffer{asio::buffer(pending_)}, asio::const_buffer{data.data(), data.size()},
                          asio::const_buffer{asio::buffer(end)}};
-        auto sent = co_await c_.write_all(parts);
+        Progress progress{
+            .sent = on_wire_, .status = status_, .framing_left = head.size() + chunk.size(), .body_left = size};
+        auto sent = co_await c_.write_all(parts, &progress);
         pending_.clear();
         if (!sent) {
             failure_ = sent.error();
@@ -259,6 +273,7 @@ private:
     bool is_head_;
     bool& keep_alive_;
     bool& sent_;  // whether the head is on its way
+    Sent& on_wire_;
     Status status_ = Status::ok;
     Headers headers_{};
     std::string pending_{};
@@ -326,19 +341,29 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
     (void)parse_body();
     expects_continue_ = head.has_body && has_token(head.headers, "Expect", "100-continue");
 
-    Request request{head.method, head.target, head.headers, std::make_unique<Body>(*this)};
+    Request request{head.method, head.target, head.headers, std::make_unique<Body>(*this), peer_};
     if (request.target_error()) {
         co_await refuse(Status::bad_request);
         co_return Next::close;
     }
     request.limit_body(server_->options.max_body);
+    find_client(request);
 
     bool keep_alive = head.keep_alive && server_->options.keep_alive;
     bool sent = false;
-    Response response{std::make_unique<Writer>(*this, head.method == "HEAD", keep_alive, sent)};
+    Sent on_wire;
+    Response response{std::make_unique<Writer>(*this, head.method == "HEAD", keep_alive, sent, on_wire)};
+    const EndOfResponse at_end{response, on_wire};
     context_ = request.context();
     auto ended = co_await run_cancellable(server_->handler, request, response, cancel_);
     context_.reset();
+    late_cause_.reset();
+    // Only for a response that was not sent: a client may leave as soon as it has all of it.
+    const auto record_late_cause = [&] {
+        if (late_cause_) {
+            request.context().cancel(*late_cause_);
+        }
+    };
 
     if (ended.exception) {
         std::string what = "the handler threw an exception";
@@ -353,6 +378,9 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
         keep_alive = false;
     } else if (ended.result) {
         ended.result = co_await response.finish();
+        if (!ended.result) {
+            record_late_cause();
+        }
     }
     if (!ended.result && !ended.exception) {
         // What a client did to its own request is not news, unless it cut a response short by stalling.
@@ -370,15 +398,39 @@ asio::awaitable<Connection::Next> Connection::serve_request() {
         if (sent) {
             co_return Next::close;
         }
-        co_return co_await answer(head, response.headers(), ended.result.error(), keep_alive);
+        if (!co_await answer(head, response.headers(), ended.result.error(), keep_alive, on_wire)) {
+            record_late_cause();
+            co_return Next::close;
+        }
+        co_return keep_alive ? Next::request : Next::close;
     }
     co_return keep_alive && !client_left_ ? Next::request : Next::close;
 }
 
-asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, const Headers& prepared,
-                                                     const Error& error, bool keep_alive) {
+void Connection::find_client(Request& request) {
+    const auto& choice = server_->options.client_address;
+    const auto& peer = peer_.address();
+    const auto client = server_->trust.client(peer, request.headers());
+    request.set_client(client.address);
+    request.set_https(client.https);
+
+    if (std::holds_alternative<DirectClients>(choice) || server_->trust.trusts(peer) ||
+        !request.headers().contains("X-Forwarded-For") || server_->warned_of_proxy.exchange(true)) {
+        return;
+    }
+    const auto why = std::holds_alternative<std::monostate>(choice)
+                         ? "ServerOptions::client_address is not set. If it is from your proxy, set ki::TrustSender or "
+                           "ki::TrustedProxies"
+                         : "that address is not in ki::TrustedProxies. If it is your proxy, add it";
+    server_->report({.message = std::format("X-Forwarded-For from {} is not used, because {}. See "
+                                            "docs/behind-a-proxy.md",
+                                            plain(peer).to_string(), why)});
+}
+
+asio::awaitable<bool> Connection::answer(const RequestHead& head, const Headers& prepared, const Error& error,
+                                         bool& keep_alive, Sent& on_wire) {
     bool sent = false;
-    Response response{std::make_unique<Writer>(*this, head.method == "HEAD", keep_alive, sent)};
+    Response response{std::make_unique<Writer>(*this, head.method == "HEAD", keep_alive, sent, on_wire)};
     // Headers from middleware still apply, but not those that described the response being replaced.
     auto headers = prepared;
     const bool secret =
@@ -394,13 +446,8 @@ asio::awaitable<Connection::Next> Connection::answer(const RequestHead& head, co
     }
     (void)headers.set("X-Content-Type-Options", "nosniff");
     (void)response.set_headers(std::move(headers));
-    const auto code = static_cast<unsigned>(error.status);
-    auto out = response.writer(code >= 400 && code <= 599 ? error.status : Status::internal_server_error, mime::text);
-    const std::string body{error.message.empty() ? reason_or_unnamed(response.status()) : error.message};
-    if (!co_await out.write(body + "\n") || !co_await response.finish()) {
-        co_return Next::close;
-    }
-    co_return keep_alive ? Next::request : Next::close;
+    auto out = response.writer(error_status(error.status), mime::text);
+    co_return co_await out.write(error_body(error)) && co_await response.finish();
 }
 
 asio::awaitable<void> Connection::refuse(Status status) {
@@ -504,7 +551,7 @@ asio::awaitable<bool> Connection::must_stop() {
     co_return out_of_time();
 }
 
-asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> parts) {
+asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> parts, Progress* progress) {
     while (asio::buffer_size(parts) > 0) {
         if (co_await must_stop()) {
             co_return std::unexpected(cancelled());
@@ -522,6 +569,9 @@ asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> part
         auto [error, n] =
             co_await socket_.async_write_some(next, asio::bind_cancellation_slot(asio::cancellation_slot{}, checked));
         write_deadline_.reset();
+        if (progress != nullptr && n > 0) {
+            progress->add(n);
+        }
         if (error && context_ && context_->get().cause()) {
             // On Windows, closing the socket ends the send as if the client had reset the connection.
             co_return std::unexpected(cancelled());
@@ -530,9 +580,9 @@ asio::awaitable<Result> Connection::write_all(std::span<asio::const_buffer> part
             co_return std::unexpected(Error{.message = "the client stopped receiving", .cause = error});
         }
         for (auto& part : parts) {
-            const auto taken = std::min(n, part.size());
-            part += taken;
-            n -= taken;
+            const auto used = std::min(n, part.size());
+            part += used;
+            n -= used;
         }
     }
     co_return Result{};
@@ -579,6 +629,8 @@ void Connection::cancel_request(CancelCause cause) {
     if (context_) {
         context_->get().cancel(cause);
         cancel_.emit(asio::cancellation_type::terminal);
+    } else if (!late_cause_) {
+        late_cause_ = cause;
     }
 }
 

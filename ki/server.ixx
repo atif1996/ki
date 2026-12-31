@@ -3,6 +3,7 @@ export module ki:server;
 import std;
 import ki.asio;
 import ki.http;
+import :client_address;
 import :handler;
 import :router;
 
@@ -37,8 +38,13 @@ struct ServerOptions {
     // request_timeout limits a whole request, transfers included. If empty, there is no limit.
     std::optional<std::chrono::steady_clock::duration> request_timeout{};
 
+    // client_address says how to find the user's address and scheme behind a proxy: ki::TrustSender,
+    // ki::TrustedProxies, or ki::DirectClients if there is none. listen fails if it is invalid.
+    ClientAddress client_address{};
+
     // on_error is called with failures that a client does not see in full, such as a handler's exception or a response
-    // cut short. It may be called from any thread running the server. What it throws is ignored.
+    // cut short, and once if X-Forwarded-For arrives and client_address does not say to use it. It may be called from
+    // any thread running the server. What it throws is ignored.
     std::function<void(const Error&)> on_error{};
 };
 

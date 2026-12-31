@@ -23,6 +23,7 @@ add_subdirectory(http)
 ki_add_private_modules(ki_detail
   MODULES
     detail/byte_range.ixx
+    detail/client_address.ixx
     detail/deadline.ixx
     detail/http1_parser.ixx
     detail/http_date.ixx
@@ -31,6 +32,7 @@ ki_add_private_modules(ki_detail
     detail/run_on.ixx
   SOURCES
     detail/byte_range.cpp
+    detail/client_address.cpp
     detail/http1_parser.cpp
     detail/http_date.cpp
     detail/media_type.cpp
@@ -43,6 +45,7 @@ ki_add_private_modules(ki_detail
 ki_add_library(ki
   MODULES
     body_limit.ixx
+    client_address.ixx
     context.ixx
     files.ixx
     handler.ixx
@@ -51,6 +54,7 @@ ki_add_library(ki
     query.ixx
     redirect.ixx
     request.ixx
+    request_id.ixx
     response.ixx
     route_context.ixx
     router.ixx
@@ -74,6 +78,8 @@ ki_add_library(ki
     query.cpp
     redirect.cpp
     request.cpp
+    request_id.cpp
+    require_https.cpp
     response.cpp
     route_context.cpp
     router.cpp
@@ -86,6 +92,7 @@ ki_add_library(ki
     files.test.cpp
     http/url.test.cpp
     query.test.cpp
+    request_id.test.cpp
     response.test.cpp
     timeout.test.cpp
     version.test.cpp
@@ -107,6 +114,7 @@ endif()
 if(KI_BUILD_TESTS)
   add_executable(ki_detail_tests
     detail/byte_range.test.cpp
+    detail/client_address.test.cpp
     detail/http1_parser.test.cpp
     detail/http_date.test.cpp
     detail/regular_file.test.cpp
@@ -134,4 +142,5 @@ if(WIN32)
 endif()
 
 add_subdirectory(log)
+add_subdirectory(access_log)
 add_subdirectory(test)

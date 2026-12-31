@@ -17,6 +17,31 @@ export namespace ki {
 
 class Response;
 
+namespace detail {
+
+// Sent is how much of a response was sent. It has no status if nothing was.
+struct Sent {
+    std::optional<Status> status{};
+    std::uint64_t body_bytes = 0;
+};
+
+// ResponseEnd runs callbacks when a response has ended, however it ended.
+struct ResponseEnd {
+    using Callback = std::function<void(const Sent&)>;
+    static void add(Response& response, Callback callback);
+    static void run(Response& response, const Sent& sent) noexcept;
+};
+
+// error_status returns the status that answers an error with this one: itself, or 500 if it is not an error's.
+[[nodiscard]] constexpr Status error_status(Status status) noexcept {
+    const auto code = static_cast<unsigned>(status);
+    return code >= 400 && code <= 599 ? status : Status::internal_server_error;
+}
+// error_body returns the body that answers error.
+[[nodiscard]] std::string error_body(const Error& error);
+
+}  // namespace detail
+
 // BodyWriter sends the body of a response in parts. Do not keep it after the handler returns. If the response could not
 // be started, every call fails and sends nothing.
 //
@@ -87,6 +112,7 @@ public:
 
 private:
     friend class BodyWriter;
+    friend struct detail::ResponseEnd;
     // write and flush take started by value because a BodyWriter may be gone before they run.
     asio::awaitable<Result> write(Result started, std::span<const std::byte> data);
     asio::awaitable<Result> flush(Result started);
@@ -101,6 +127,7 @@ private:
     State state_ = State::headers_pending;
     bool head_sent_ = false;
     std::uint64_t bytes_written_ = 0;
+    std::vector<detail::ResponseEnd::Callback> at_end_{};
 };
 
 }  // namespace ki

@@ -5,6 +5,27 @@ import ki.detail.media_type;
 
 namespace ki {
 
+std::string detail::error_body(const Error& error) {
+    if (!error.message.empty()) {
+        return error.message + "\n";
+    }
+    const auto reason = reason_phrase(error_status(error.status));
+    return std::format("{}\n", reason.empty() ? "Unnamed" : reason);
+}
+
+void detail::ResponseEnd::add(Response& response, Callback callback) {
+    response.at_end_.push_back(std::move(callback));
+}
+
+void detail::ResponseEnd::run(Response& response, const Sent& sent) noexcept {
+    for (const auto& callback : std::exchange(response.at_end_, {})) {
+        try {
+            callback(sent);
+        } catch (...) {  // NOLINT(bugprone-empty-catch): the response is over, so there is nobody left to tell
+        }
+    }
+}
+
 Response::Response(std::unique_ptr<detail::ResponseTransport> transport) : transport_{std::move(transport)} {}
 
 Result Response::require_pending() const {

@@ -1,5 +1,6 @@
 import std;
 import ki;
+import ki.access_log;
 import ki.log;
 import ki.test;
 
@@ -24,7 +25,7 @@ int main() {
         std::println(std::cerr, "the server could not listen");
         return 1;
     }
-    // The log and test libraries are separate, so each needs a call of its own.
+    // The access log, log and test libraries are separate, so each needs a call of its own.
     std::string line;
     const ki::log::Logger logger{std::make_shared<ki::log::TextSink>([&line](std::string_view text) {
         line = text;
@@ -36,8 +37,12 @@ int main() {
         return 1;
     }
     ki::Request request = ki::test::make_request("GET", "/none");
-    if (ki::test::Recorder::run(router, request).status != ki::Status::not_found) {
+    if (ki::test::Recorder::run(ki::access_log(logger)(router), request).status != ki::Status::not_found) {
         std::println(std::cerr, "the recorder did not record the response");
+        return 1;
+    }
+    if (!line.contains("status=404")) {
+        std::println(std::cerr, "the access log did not write the record");
         return 1;
     }
     std::println("ki {}", ki::version());

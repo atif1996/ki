@@ -1,6 +1,7 @@
 module ki;
 
 import std;
+import ki.detail.client_address;
 import ki.detail.media_type;
 import ki.detail.strings;
 
@@ -17,8 +18,14 @@ std::uint64_t declared_length(const Headers& headers) noexcept {
 
 }  // namespace
 
-Request::Request(std::string method, std::string target, Headers headers, std::unique_ptr<detail::BodySource> body)
-    : method_{std::move(method)}, target_{std::move(target)}, headers_{std::move(headers)}, body_{std::move(body)} {
+Request::Request(std::string method, std::string target, Headers headers, std::unique_ptr<detail::BodySource> body,
+                 asio::ip::tcp::endpoint peer)
+    : method_{std::move(method)},
+      target_{std::move(target)},
+      peer_{std::move(peer)},
+      client_{detail::plain(peer_.address())},
+      headers_{std::move(headers)},
+      body_{std::move(body)} {
     if (auto parsed = url::parse_target(method_, target_)) {
         form_ = parsed->form;
         raw_path_ = parsed->path;
@@ -144,6 +151,10 @@ asio::awaitable<ParsedForm> Request::read_form(FormOptions options) {
     out.form.append(query());
     record(query_error());
     co_return out;
+}
+
+void Request::set_client(const std::optional<asio::ip::address>& address) {
+    client_ = address.transform(detail::plain);
 }
 
 }  // namespace ki

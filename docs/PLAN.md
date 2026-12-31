@@ -69,7 +69,7 @@ internally. The guarantee is that ki never *throws* for expected conditions, not
 | License | MPL-2.0: changes to ki's files stay open, programs using ki may carry any license, and static linking, templates and modules impose nothing further (LGPL's relinking rule would). Ported chi, go-radix and Go code keeps its notices in `LICENSE-THIRD-PARTY.md`. |
 | CI | GitHub Actions, `.github/workflows/build-test.yaml`. |
 | Tests | Catch2 v3. Unit tests sit next to the code as `*.test.cpp`; `tests/conformance` holds the ported suites and `tests/integration` the cross-library tests. chi's test cases ported as the conformance suite; each ported case carries a `// chi: TestName` provenance comment. Where chi panics, ki returns an error and the ported test asserts on it. |
-| First middleware | RequestID, ClientIP (trusted-proxy, rightmost-untrusted — chi's replacement for the deprecated RealIP), Logger, Metrics (RED), Recoverer, Timeout, Heartbeat, StripSlashes, CleanPath, GetHead. |
+| First middleware | RequestID, Logger, Metrics (RED), Recoverer, Timeout, Heartbeat, StripSlashes, CleanPath, GetHead. |
 | Logging | `ki::log`, modelled on Go's `log/slog`: a `Sink` interface receiving structured records, a `Logger` value type with `with(attrs...)`, built-in `null` / `text` / `json` sinks, asynchronous by default. No logging-library dependency in core. Adapters for Quill or spdlog are optional extras, later. |
 | Observability hooks | Core `ki` exposes an observer interface (connection accepted/closed with reason, request started/finished, request rejected with reason). Logging and metrics build on it; core has no metrics dependency. |
 | Metrics | Optional `ki::prometheus` component on prometheus-cpp **core only** (no `pull`, no `push`, no civetweb). ki serves `/metrics` itself through `prometheus::TextSerializer`; Prometheus scrapes it. Middleware records through a ki-owned recorder interface rather than prometheus-cpp types, so a ki-native metrics data model can replace prometheus-cpp later without changing the middleware. |
@@ -92,6 +92,7 @@ ki/                               # repository root
 │   ├── *.test.cpp                # unit tests, next to the code they test
 │   ├── detail/                   # private modules and sources; not installed
 │   ├── log/                      # ki::log, structured logging; import ki.log
+│   ├── access_log/               # ki::access_log, the access log middleware; import ki.access_log
 │   └── test/                     # ki::test, the Recorder for testing handlers; import ki.test
 ├── tests/
 │   ├── conformance/              # the ported chi and Go router suites
@@ -241,7 +242,7 @@ ServeMux cleaning paths, which ki leaves to the CleanPath middleware (Phase 3, T
 | ID | Middleware | Passes when | chi sources |
 |---|---|---|---|
 | T3.1 | RequestID | Reuses an incoming `X-Request-Id`, otherwise generates a unique one; stored in the request context | `TestRequestID` |
-| T3.2 | ClientIP | All chi client-IP cases, including the four GHSA advisory tests, IPv4-mapped IPv6 and zone-ID bypasses, fail-closed on unparseable input; misconfiguration returns an error at setup instead of panicking | `client_ip_test.go` (23 tests) |
+| T3.2 | `ServerOptions::client_address` | All chi client-IP cases, including the four GHSA advisory tests, IPv4-mapped IPv6 and zone-ID bypasses, fail-closed on unparseable input; misconfiguration returns an error at setup instead of panicking | `client_ip_test.go` (23 tests) |
 | T3.3 | Logger | Writes an access-log record through `ki::log` with the request-scoped logger: method, path, route pattern, status, bytes, duration, request ID; control characters escaped | `TestRequestLogger` |
 | T3.11 | Metrics (RED) | See the RED table below | — |
 | T3.4 | Recoverer | A throwing handler becomes a 500 through the router's error handler; an abort-style failure is not swallowed | `TestRecoverer*` |
@@ -250,7 +251,7 @@ ServeMux cleaning paths, which ki leaves to the CleanPath middleware (Phase 3, T
 | T3.7 | StripSlashes / RedirectSlashes / CleanPath | chi cases pass, including the backslash open-redirect case; CleanPath also passes Go's path-cleaning cases (`//`, `/./`, `/../`, leading slashes) and leaves CONNECT requests untouched | chi: `strip_test.go`, `TestCleanPath`; go: `TestCleanPath`, `TestMuxRedirectLeadingSlashes` |
 | T3.8 | GetHead | HEAD routed to GET handlers with no body written; matches Go's automatic HEAD-for-GET behaviour | chi: `TestGetHead`; go: `TestMatchingMethods` (HEAD cases) |
 | T3.9 | Response wrapper | Status and byte counts captured; status correct when flushed | `wrap_writer_test.go` |
-| T3.10 | Ordering | RequestID → ClientIP → Metrics → Logger → Recoverer → Timeout produces the expected log line and metric samples for a 500 and for a timeout | — |
+| T3.10 | Ordering | RequestID → Metrics → Logger → Recoverer → Timeout produces the expected log line and metric samples for a 500 and for a timeout | — |
 | T3.12 | BasicAuth | No header, malformed header (wrong scheme, bad base64, no `:`) and wrong credentials give 401 with `WWW-Authenticate: Basic realm="...", charset="UTF-8"`; valid credentials reach the handler with a Principal; `static_credentials` keeps only keyed HMAC-SHA256 digests and compares the submitted user and password against every entry with no early exit (checked by counting comparisons: the same for a known user, an unknown user and a near-miss); a realm containing `"` or control characters is rejected when the middleware is created | `TestBasicAuth` |
 | T3.14 | Crypto wrappers | ki's wrappers over libsodium produce HMAC-SHA256 values matching the RFC 4231 test cases; the constant-time comparison is correct for equal, different and different-in-the-last-byte inputs; libsodium is initialized once before first use | — |
 | T3.15 | require_https | Passes a request when a trusted proxy reports `X-Forwarded-Proto: https`; rejects it with 403 when the header says `http`, is missing, or comes from an untrusted peer | — |

@@ -2,6 +2,7 @@ module ki;
 
 import std;
 import :detail.connection;
+import ki.detail.client_address;
 import ki.detail.deadline;
 
 namespace ki {
@@ -13,6 +14,16 @@ using detail::Listener;
 using detail::ServerState;
 constexpr auto checked = asio::as_tuple(asio::use_awaitable);
 
+std::expected<detail::ProxyTrust, Error> make_trust(const ClientAddress& choice) {
+    if (const auto* sender = std::get_if<TrustSender>(&choice)) {
+        return detail::ProxyTrust::sender(sender->proxies);
+    }
+    if (const auto* proxies = std::get_if<TrustedProxies>(&choice)) {
+        return detail::ProxyTrust::ranges(proxies->ranges);
+    }
+    return detail::ProxyTrust{};
+}
+
 std::shared_ptr<ServerState> make_state(Handler handler, ServerOptions options) {
     auto state = std::make_shared<ServerState>();
     if (!handler) {
@@ -20,18 +31,24 @@ std::shared_ptr<ServerState> make_state(Handler handler, ServerOptions options) 
     }
     state->handler =
         options.request_timeout ? timeout(*options.request_timeout)(std::move(handler)) : std::move(handler);
+    if (auto trust = make_trust(options.client_address)) {
+        state->trust = std::move(*trust);
+    } else {
+        state->invalid_option = std::move(trust.error());
+    }
     state->options = std::move(options);
     return state;
 }
 
 // add registers a connection, unless the server is stopping.
-std::shared_ptr<Connection> add(const std::shared_ptr<ServerState>& state, tcp::socket socket) {
+std::shared_ptr<Connection> add(const std::shared_ptr<ServerState>& state, tcp::socket socket,
+                                const tcp::endpoint& peer) {
     const std::scoped_lock lock{state->mutex};
     if (state->stopping) {
         return {};
     }
     const auto id = state->next_id++;
-    auto connection = std::make_shared<Connection>(state, std::move(socket), id);
+    auto connection = std::make_shared<Connection>(state, std::move(socket), peer, id);
     state->connections.emplace(id, connection);
     return connection;
 }
@@ -42,8 +59,10 @@ asio::awaitable<void> accept(std::shared_ptr<ServerState> state, std::shared_ptr
     constexpr std::chrono::milliseconds longest_wait{1000};
     auto wait = first_wait;
     while (!state->stopping) {
+        // From accepting, because a client that has already left has no address to ask the socket for.
+        tcp::endpoint peer;
         auto [error, socket] = co_await listener->acceptor.async_accept(
-            asio::any_io_executor{asio::make_strand(listener->executor)}, checked);
+            asio::any_io_executor{asio::make_strand(listener->executor)}, peer, checked);
         if (state->stopping || error == asio::error::operation_aborted) {
             break;
         }
@@ -61,7 +80,7 @@ asio::awaitable<void> accept(std::shared_ptr<ServerState> state, std::shared_ptr
         wait = first_wait;
         std::error_code ignored;
         (void)socket.set_option(tcp::no_delay{true}, ignored);
-        if (auto connection = add(state, std::move(socket))) {
+        if (auto connection = add(state, std::move(socket), peer)) {
             const auto executor = connection->executor();
             asio::co_spawn(executor, Connection::run(std::move(connection)), asio::detached);
         }
@@ -115,6 +134,9 @@ std::expected<tcp::endpoint, Error> Server::listen(asio::any_io_executor executo
         if (auto errors = state_->registration_errors(); !errors.empty()) {
             return std::unexpected(std::move(errors.front()));
         }
+    }
+    if (state_->invalid_option) {
+        return std::unexpected(*state_->invalid_option);
     }
     if (state_->stopping) {
         return std::unexpected(Error{.message = "the server was shut down"});

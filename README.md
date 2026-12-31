@@ -7,7 +7,7 @@ A chi-style router and Go `net/http`-style HTTP server for C++23 coroutines, bui
 and llhttp.
 
 ki has a chi-compatible router, an HTTP/1.1 server with time and size limits, file serving, and structured
-logging. Of the middleware, only time and body limits exist yet. See [docs/PLAN.md](docs/PLAN.md) for the design, the phases and the tests that
+logging. Of the middleware, only time and body limits, request IDs, the access log and `require_https` exist yet. See [docs/PLAN.md](docs/PLAN.md) for the design, the phases and the tests that
 define when each phase is done, and [docs/go-comparison.md](docs/go-comparison.md) for where ki differs from Go and chi.
 
 **ki supports only HTTP/1.1, without TLS, and expects a load balancer in front of it to handle TLS,** such as an AWS
@@ -194,6 +194,58 @@ passes or the server stops: what the handler awaits then fails with an error equ
 | `ctx.Done()`, in work on another thread | `req.context().stop_token()`, copied into the work |
 | `context.Cause(ctx)` | `req.context().cause()` |
 
+### Request IDs and the access log
+
+`ki::request_id` gives each request an ID, and `ki::access_log`, from the library and module of its own name,
+writes a record of each request:
+
+```cpp
+ki::Router logged_router(const ki::log::Logger& logger) {
+    ki::Router router;
+    router.use({ki::request_id(), ki::access_log(logger)});  // first, so that they cover everything after them
+    router.get("/whoami", [](ki::Request& req, ki::Response& res) -> asio::awaitable<ki::Result> {
+        co_return co_await res.text(std::format("{} {}", req.id(), req.client() ? req.client()->to_string() : "unknown"));
+    });
+    return router;
+}
+```
+
+With a `ki::log::JsonSink`, a record is:
+
+```json
+{"time":"2026-12-30T10:00:00.000Z","level":"INFO","msg":"request","method":"GET","path":"/whoami","route":"/whoami","status":200,"bytes":35,"duration_ms":0.21,"request_id":"5f0c6a1be2d94477-000001","client":"203.0.113.7","peer":"10.0.1.23"}
+```
+
+- **`client` is the user, and `peer` who connected to ki.** Behind a proxy they differ only if ki knows about the proxy;
+  see [below](#the-users-address-behind-a-load-balancer).
+- **IDs come from `X-Request-Id`** if the request has a usable one. Unless the proxy sets that header, a client can
+  choose its ID.
+- **`status` is 0** if no response was sent, for example because the client stalled. A cancelled request also has
+  `cancelled`, which says why.
+- Use a `ki::log::AsyncSink`, so that a slow log does not hold up requests.
+- Requests that ki refuses before any handler runs, such as malformed ones, are not in the log.
+
+### The user's address behind a load balancer
+
+Behind a load balancer, `req.peer()` is the load balancer. Tell ki where to find the user, and `req.client()` and the
+access log have the user's address:
+
+| Setup | `ServerOptions::client_address` |
+|---|---|
+| Only your load balancer can reach ki | `ki::TrustSender{}` |
+| The same, and only your CloudFront distribution can reach the load balancer | `ki::TrustSender{.proxies = 2}` |
+| Others can reach ki too | `ki::TrustedProxies{{"10.0.1.0/24"}}`, with your proxies' addresses |
+| No proxy | `ki::DirectClients{}` |
+
+`proxies` is how many addresses your own proxies add to `X-Forwarded-For`, usually one each; some [add
+two](docs/behind-a-proxy.md#other-cdns-and-clouds). If it is too high, anyone can forge their address. If the setting
+is missing and `X-Forwarded-For` arrives, ki warns once through `on_error`:
+`X-Forwarded-For from 10.0.1.23 is not used, because ServerOptions::client_address is not set.`
+
+`router.with({ki::require_https()})` answers 403 unless the trusted proxy says that the user came over HTTPS.
+[docs/behind-a-proxy.md](docs/behind-a-proxy.md) has the settings for AWS, CloudFront and nginx, and the signs of a
+wrong setup.
+
 ## Passing values through a request
 
 Middleware often needs to hand a value to the code after it: an authenticated user, a request ID, a
@@ -322,7 +374,7 @@ On macOS, set `CC`, `CXX` and `LDFLAGS` as above, and add `-DCMAKE_CXX_STDLIB_MO
 
 ```cmake
 find_package(ki CONFIG REQUIRED)
-target_link_libraries(app PRIVATE ki::ki ki::log)     # the HTTP types, router and server; structured logging
+target_link_libraries(app PRIVATE ki::ki ki::access_log ki::log)  # the router and server, the access log, structured logging
 target_link_libraries(app_tests PRIVATE ki::test)     # the Recorder, for tests only
 ```
 
@@ -330,6 +382,7 @@ target_link_libraries(app_tests PRIVATE ki::test)     # the Recorder, for tests 
 import std;
 import ki;        // the HTTP types, router and server, and the Asio names that handlers use
 import ki.log;    // structured logging
+import ki.access_log;
 import ki.test;   // the Recorder
 ```
 
@@ -363,6 +416,7 @@ Module interfaces (`.ixx`) and their sources (`.cpp`) sit together in a director
 | `ki/http/` | `ki::http`: status, errors, headers and URLs | `ki.http` |
 | `ki/asio/` | `ki::asio`: Asio | `ki.asio` |
 | `ki/log/` | `ki::log`: structured logging | `ki.log` |
+| `ki/access_log/` | `ki::access_log`: the access log middleware | `ki.access_log` |
 | `ki/test/` | `ki::test`: the Recorder for testing handlers | `ki.test` |
 
 - Unit tests sit next to the code they test, as `*.test.cpp`.

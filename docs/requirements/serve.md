@@ -296,3 +296,59 @@ A handler shall be able to run blocking work on an `asio::thread_pool` and wait 
 served. A cancelled handler shall not end before work it started has stopped using its request.
 
 **Verification:** test.
+
+## Identifying and logging requests
+
+### REQ-KISERVE-039 — Address of the connected client
+
+ki shall give a handler the IP address and port of the client that made the connection, whatever the request's headers
+say. It shall pass on headers that name another address, such as `X-Forwarded-For`, as they were received.
+
+**Verification:** test.
+**Notes:** Behind a proxy this is the proxy's address. REQ-KISERVE-042 is about the user's.
+
+### REQ-KISERVE-040 — Request ID
+
+When the application asks for request IDs, ki shall give each request the ID in its `X-Request-Id` header. If the header
+is missing, empty, repeated, longer than 128 characters or has characters other than ASCII letters, digits and `-_.:/+=@`, ki
+shall make an ID that no other request has.
+
+**Verification:** test.
+**Notes:** Reusing the header follows a request across services. The limits keep a client from filling logs, or confusing what reads them.
+
+### REQ-KISERVE-041 — Access log
+
+When the application asks for an access log, ki shall write one record for each request that reaches it, also when the
+request fails, times out or is cancelled. The record shall hold the method, path, route pattern, status and body size
+sent, duration, request ID, the addresses of the user and the connected client and, if the request was cancelled or ran
+out of time, why. It shall not hold the query. Control characters that the client sent shall appear escaped.
+
+**Verification:** test.
+**Notes:** Requests that ki refuses before any handler runs, such as malformed ones, have no record.
+
+### REQ-KISERVE-042 — Address of the user
+
+ki shall take the user's address from `X-Forwarded-For` only as far as the application trusts the proxies that wrote it:
+the last address that is not a trusted proxy, when the connected client is one, or the address at a given place from the
+end, when the application trusts whoever connects. Otherwise the user's address shall be the connected client's. If the
+address in that place is missing or cannot be read, the user shall have none. An invalid setting shall keep the server
+from listening.
+
+**Verification:** test.
+**Notes:** The rules and tests are those of chi's client IP middleware.
+
+### REQ-KISERVE-043 — Requests over HTTPS
+
+Where the application requires HTTPS, ki shall answer 403 unless a trusted proxy reports in `X-Forwarded-Proto` that the
+user came over HTTPS.
+
+**Verification:** test.
+
+### REQ-KISERVE-044 — Warning of an unused forwarded address
+
+When a request has `X-Forwarded-For` and the application has not said whether to trust proxies, or the connected client
+is not one of those it trusts, ki shall report that once for each server, with the connected client's address and the
+setting to change. It shall not when the application has said that there are no proxies.
+
+**Verification:** test.
+**Notes:** Without a warning, a missing setting shows only as every user having the same address.
