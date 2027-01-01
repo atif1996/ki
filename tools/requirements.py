@@ -320,7 +320,7 @@ def block(ident, entry):
         blocks.append(entry["requirement"].strip())
     fields = [line for label in LABELS if label != "Derived from"
               for line in field(label)]
-    return "\n\n".join(blocks + (["\n".join(fields)] if fields else []))
+    return "\n\n".join(blocks + fields)
 
 
 def load_hazards(path, reqs, withdrawn):

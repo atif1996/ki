@@ -51,6 +51,7 @@ A handler shall be able to send a body, whole or in parts, only with a content t
 response without a body shall get no content type unless its handler set one.
 
 **Verification:** test.
+
 **Notes:** Go guesses a missing type from the body, which can make a page out of what a user uploaded.
 
 ### REQ-KISERVE-034 — Starting a body
@@ -165,6 +166,7 @@ ki shall refuse, with 400, a request whose method it does not know.
 ki shall refuse, with 505, a request of an HTTP version other than 1.1.
 
 **Verification:** test.
+
 **Notes:** An HTTP/1.0 client cannot always tell a complete response from one cut short.
 
 ## Time limits
@@ -193,6 +195,7 @@ A transfer that keeps making progress shall not be ended for the time it takes i
 such a limit. Connection time limits shall not apply to the time a handler works without using the connection.
 
 **Verification:** test.
+
 **Notes:** A client can therefore hold a connection by sending very slowly. An application exposed to that sets a time
 limit for each request, or relies on the proxy in front of it. Progress shows in steps:
 each 64 KB sent on Windows, and elsewhere whenever the system frees socket buffer space, which can be over 1 MB at a
@@ -259,6 +262,7 @@ route has none. It shall never send a file outside the folder, however it is nam
 symbolic links, including a link that appears during the request. It shall never list a folder.
 
 **Verification:** test.
+
 **Notes:** A hard link in the folder is a file in the folder, so it is sent.
 
 ### REQ-KISERVE-038 — Hidden files
@@ -267,6 +271,7 @@ When ki serves a folder, it shall answer 404 for a file or folder below it whose
 and also when a link leads to it, unless the application allows that name.
 
 **Verification:** test.
+
 **Notes:** Names are allowed one by one, so that allowing `.well-known` does not also publish `.env`.
 
 ### REQ-KISERVE-026 — Caching
@@ -305,6 +310,7 @@ ki shall give a handler the IP address and port of the client that made the conn
 say. It shall pass on headers that name another address, such as `X-Forwarded-For`, as they were received.
 
 **Verification:** test.
+
 **Notes:** Behind a proxy this is the proxy's address. REQ-KISERVE-042 is about the user's.
 
 ### REQ-KISERVE-040 — Request ID
@@ -314,6 +320,7 @@ is missing, empty, repeated, longer than 128 characters or has characters other 
 shall make an ID that no other request has.
 
 **Verification:** test.
+
 **Notes:** Reusing the header follows a request across services. The limits keep a client from filling logs, or confusing what reads them.
 
 ### REQ-KISERVE-041 — Access log
@@ -324,6 +331,7 @@ sent, duration, request ID, the addresses of the user and the connected client a
 out of time, why. It shall not hold the query. Control characters that the client sent shall appear escaped.
 
 **Verification:** test.
+
 **Notes:** Requests that ki refuses before any handler runs, such as malformed ones, have no record.
 
 ### REQ-KISERVE-042 — Address of the user
@@ -335,6 +343,7 @@ address in that place is missing or cannot be read, the user shall have none. An
 from listening.
 
 **Verification:** test.
+
 **Notes:** The rules and tests are those of chi's client IP middleware.
 
 ### REQ-KISERVE-043 — Requests over HTTPS
@@ -351,4 +360,5 @@ is not one of those it trusts, ki shall report that once for each server, with t
 setting to change. It shall not when the application has said that there are no proxies.
 
 **Verification:** test.
+
 **Notes:** Without a warning, a missing setting shows only as every user having the same address.
